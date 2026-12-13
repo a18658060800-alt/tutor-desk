@@ -65,6 +65,7 @@ svg { flex: none; }
 :focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 
 /* ---------- 顶栏 ---------- */
+#top, #tabs { visibility: visible; } /* index.html 先把它们藏起来，样式到了再显示 */
 #top {
   position: sticky; top: 0; z-index: 20;
   height: calc(var(--top-h) + var(--safe-t)); padding: var(--safe-t) max(16px, var(--safe-r)) 0 max(16px, var(--safe-l));
@@ -141,6 +142,19 @@ a.card:hover, .item.click:hover { border-color: var(--line2); background: var(--
 .stat b { font-size: 26px; font-weight: 650; font-variant-numeric: tabular-nums; line-height: 1.1; }
 .stat span { font-size: 13px; color: var(--ink2); }
 .stats { display: flex; gap: 26px; flex-wrap: wrap; }
+
+/* ---------- 离线状态 ---------- */
+.offbar {
+  position: relative; overflow: hidden; display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  margin-bottom: 18px; padding: 10px 14px 13px; border: 1px solid var(--line2); border-radius: var(--r);
+}
+.offbar .grow { flex: 1 1 240px; display: grid; gap: 2px; }
+.offbar b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.offbar i { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--teal); transition: width .3s; }
+.offbar.bad { border-color: var(--amber); background: var(--amber-soft); }
+.offok { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.offok::before { content: ''; width: 9px; height: 9px; border-radius: 50%; background: var(--ink3); flex: none; }
+.offok.ready::before { background: var(--teal); }
 
 /* ---------- 按钮 / 表单 ---------- */
 .btn {

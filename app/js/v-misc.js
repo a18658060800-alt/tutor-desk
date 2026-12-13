@@ -257,9 +257,9 @@ T.views.settings = {
             <ol class="small muted" style="margin:10px 0 0;padding-left:20px;line-height:1.85">
               <li>用 iPad 上的 Safari 打开这个网址。</li>
               <li>点地址栏旁的“分享”按钮 → <b>添加到主屏幕</b>（如有“作为网页 App 打开”请保持打开）。</li>
-              <li>以后从主屏幕的图标打开：全屏显示，第一次打开后不联网也能用。</li>
+              <li>以后都从主屏幕的图标打开。第一次打开时连着网，等首页顶上的进度条走完，之后没网也能用。</li>
             </ol>
-            <p class="small faint" style="margin-top:8px">装到主屏幕后，iPad 不会自动清理这里的数据。再加上同步，换设备也能找回。</p>
+            <p class="small faint" style="margin-top:8px">主屏幕图标里和 Safari 里是两份数据，<b>学生和令牌都填在从图标打开的那个里</b>。装到主屏幕后，iPad 不会自动清理这里的数据；再加上同步，换设备也能找回。</p>
           </section>
           <section class="card">
             <h2>本机数据</h2>
@@ -277,8 +277,9 @@ T.views.settings = {
             <p class="small faint" style="margin-top:8px">备份是一个 .json 文件，含学生、课程、题目和图片。恢复时按“每条取较新者”合并，不会覆盖更新的内容。</p>
           </section>
           <section class="card">
-            <h2>应用</h2>
-            <p class="small muted" style="margin-top:6px">版本 <span data-ver>…</span></p>
+            <h2 style="margin-bottom:10px">离线和更新</h2>
+            ${T.offline.slot(true)}
+            <p class="small faint" style="margin-top:8px">每次打开都会把离线要用的文件逐个核对一遍，缺了会自动补。出门上课前看这里一眼就放心。</p>
             <div class="row" style="margin-top:10px"><button class="btn" type="button" data-update>检查更新</button></div>
           </section>
           <section class="card">
@@ -296,7 +297,6 @@ T.views.settings = {
         let ok = false; try { ok = !!(navigator.storage && navigator.storage.persisted && await navigator.storage.persisted()); } catch { ok = false; }
         p.innerHTML = ok ? '浏览器已同意长期保存本机数据。' : '浏览器还没答应长期保存（空间紧张时可能被清理）。装到主屏幕、开启同步最稳妥。';
       }
-      try { const ks = await caches.keys(); const v = ks.find((k) => k.startsWith('tutor-desk-')); const x = T.$('[data-ver]', el); if (x) x.textContent = v ? v.replace('tutor-desk-', '') : '开发版'; } catch { /* 没有缓存 */ }
     };
     const form = () => {
       const v = (n) => (T.$(`[name="${n}"]`, el).value || '').trim();
@@ -304,6 +304,7 @@ T.views.settings = {
       return draft;
     };
     const say = (m, cls = '') => { msg = m; msgCls = cls; draw(); };
+    el.addEventListener('input', (e) => { if (e.target.closest('.form')) form(); }); // 边填边记，重画时不丢
     el.addEventListener('click', async (e) => {
       const t = e.target;
       if (t.closest('[data-test]')) {
@@ -341,7 +342,7 @@ T.views.settings = {
         return;
       }
       if (t.closest('[data-update]')) {
-        try { const r = await navigator.serviceWorker.getRegistration(); if (r) { await r.update(); T.toast(r.installing || r.waiting ? '发现新版本，正在准备…' : '已经是最新版本'); } else T.toast('开发模式下没有离线缓存'); }
+        try { const r = await T.offline.update(); T.toast(r === 'new' ? '发现新版本，正在下载…' : r === 'latest' ? '已经是最新版本' : T.offline.text()); }
         catch { T.toast('现在检查不了，联网后再试'); }
         return;
       }

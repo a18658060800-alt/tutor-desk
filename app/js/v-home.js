@@ -43,6 +43,17 @@ T.syncHint = () => {
   return `<div class="card"><div class="row"><b>同步</b><span class="small ${st.cls === 'err' ? '' : 'muted'}" style="${st.cls === 'err' ? 'color:var(--red)' : ''}">${T.esc(st.text)}</span></div><div class="row" style="margin-top:10px"><button class="btn sm" type="button" data-sync>${T.icon('sync', 16)} 立即同步</button></div></div>`;
 };
 
+/* 没网能不能上这节课：程序文件齐了没有（顶上的提示条管），用到的题图在不在本机 */
+T.readyHTML = async (l) => {
+  const st = T.offline.state;
+  if (st !== 'ready' && st !== 'off') return '';
+  const have = new Set(await S.imgKeys());
+  const imgs = new Set(S.lessonQids(l).map((id) => S.get('questions', id)).filter((q) => q && q.img).map((q) => q.img));
+  const lack = [...imgs].filter((id) => !have.has(id)).length;
+  if (lack) return `<p class="small" style="color:var(--amber)">有 ${lack} 张题图还没下载到本机，上课前联网点一下同步</p>`;
+  return st === 'ready' ? `<p class="small offok ready">没网也能上这节课${imgs.size ? `，${imgs.size} 张题图都在本机` : ''}</p>` : '';
+};
+
 const DECO = '<svg class="deco" viewBox="0 0 220 140" aria-hidden="true"><path d="M40 0v140M80 0v140M120 0v140M160 0v140M200 0v140M0 35h220M0 70h220M0 105h220" stroke="var(--grid)" stroke-width="1"/><path d="M28 134 C70 -14, 150 -14, 192 134" fill="none" stroke="var(--line2)" stroke-width="2"/><circle cx="110" cy="23" r="5" fill="var(--red)"/></svg>';
 const greet = () => { const h = new Date().getHours(); return h < 5 ? '夜深了' : h < 11 ? '早上好' : h < 13 ? '中午好' : h < 18 ? '下午好' : '晚上好'; };
 
@@ -54,6 +65,7 @@ function hero(l) {
     <div class="who">${T.esc(T.stuName(l.studentId))}${s && s.grade ? ` · ${T.esc(s.grade)}` : ''}</div>
     ${l.goal ? `<p class="muted">${T.texInline(l.goal)}</p>` : ''}
     ${(l.blocks || []).length ? `${T.timebar(l)}<div class="small muted">${l.blocks.map((b) => `${T.esc(b.title || T.btName(b.type))} ${+b.minutes || 0}′`).join(' · ')}</div>` : '<p class="small muted">还没有安排环节，打开备课添加。</p>'}
+    <div data-ready="${l.id}"></div>
     <div class="row"><a class="btn pri" href="#class-${l.id}">${T.icon('play', 18)} 开始上课</a><a class="btn" href="#l-${l.id}">${T.icon('edit', 18)} 打开备课</a></div>
   </div>`;
 }
@@ -70,7 +82,7 @@ T.views.home = {
     const draw = () => {
       const studs = S.list('students').filter((s) => !s.archived), lessons = S.list('lessons');
       if (!studs.length && !lessons.length) {
-        el.innerHTML = `<div class="welcome"><div>
+        el.innerHTML = `${T.offline.slot()}<div class="welcome"><div>
           <h1>欢迎使用数理家教台</h1>
           <p class="muted" style="margin-top:10px">初高中数学、物理一对一家教的工作台：学生档案、备课、福建当地试卷题库、课上互动演示和 Apple Pencil 白板。装到 iPad 主屏幕后，没网也能用。</p>
           <ol>
@@ -86,7 +98,7 @@ T.views.home = {
       const up = T.upcoming(), next = up[0], rest = up.slice(1, 8);
       const doneAll = T.recentDone(), done = doneAll.slice(0, 5), noNote = doneAll.filter((l) => !l.summary).slice(0, 3);
       const overdue = lessons.filter((l) => l.status !== 'done' && l.date && l.date < T.today()).sort(byWhen).slice(-3);
-      el.innerHTML = `
+      el.innerHTML = `${T.offline.slot()}
         <div class="page-head"><div><h1>${greet()}</h1><div class="sub">${T.fmtDay(T.today())}${up.length ? ` · 接下来有 ${up.length} 节课` : ''}</div></div>
           <div class="actions"><a class="btn pri" href="#lessons-new">${T.icon('plus', 18)} 新建备课</a></div></div>
         <div class="cols"><div>
@@ -102,12 +114,17 @@ T.views.home = {
           </div>
           ${T.syncHint()}
         </div></div>`;
+      fillReady();
+    };
+    const fillReady = async () => {
+      const x = T.$('[data-ready]', el), l = x && S.get('lessons', x.dataset.ready); if (!l) return;
+      const h = await T.readyHTML(l); if (x.isConnected) x.innerHTML = h;
     };
     T.bindGo(el);
     el.addEventListener('click', (e) => { if (e.target.closest('[data-sync]')) T.sync.run(); });
     draw();
-    const off1 = S.on(() => T.refreshIfIdle(draw)), off2 = T.sync.on(() => T.refreshIfIdle(draw));
-    return () => { off1(); off2(); };
+    const off1 = S.on(() => T.refreshIfIdle(draw)), off2 = T.sync.on(() => T.refreshIfIdle(draw)), off3 = T.offline.on(fillReady);
+    return () => { off1(); off2(); off3(); };
   },
 };
 })();

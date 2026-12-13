@@ -30,14 +30,11 @@ const boot = async () => {
   setInterval(syncUI, 30e3); // 刷新“x 分钟前”
   if (Y.configured()) setTimeout(() => Y.run({ quiet: true }), 1200);
 };
-boot();
+/* 等 load 再启动：index.html 先确认文件都到齐了。缺了的话那边会提示并自动重开，这里就不要把提示盖掉 */
+T.started = true;
+const go = () => { if (!window.tdHalt) boot(); };
+if (document.readyState === 'complete') go(); else window.addEventListener('load', go);
 
 /* 离线缓存：只在正式部署（https）时启用；本机开发不缓存，改了文件刷新就能看到 */
-if ('serviceWorker' in navigator && location.protocol === 'https:') {
-  const hadController = !!navigator.serviceWorker.controller;
-  navigator.serviceWorker.register('sw.js').catch((e) => console.warn('离线缓存注册失败', e));
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (hadController) T.toast('新版本已经装好，下次打开时生效', 4000);
-  });
-}
+T.offline.start();
 })();

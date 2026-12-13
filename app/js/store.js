@@ -124,13 +124,15 @@ S.imgPut = async (id, blob, { pending = true } = {}) => {
   if (pending) { S.imgPending.add(id); await S.kvSet('imgPending', [...S.imgPending]); T.sync && T.sync.schedule(); }
 };
 S.imgGet = (id) => req(os('img').get(id));
+S.imgKeys = () => req(os('img').getAllKeys());
 S.imgDone = async (id) => { S.imgPending.delete(id); await S.kvSet('imgPending', [...S.imgPending]); };
 S.imgURL = async (id) => {
   if (!id) return null;
   if (urls.has(id)) return urls.get(id);
   let blob = await S.imgGet(id);
   if (!blob && T.sync && T.sync.configured() && navigator.onLine) {
-    try { blob = await T.sync.fetchImage(id); if (blob) await S.imgPut(id, blob, { pending: false }); } catch (e) { console.warn('取图失败', e); }
+    // 翻到这一页才现取：只试一次、最多等 12 秒，别让人在课上干等
+    try { blob = await T.sync.fetchImage(id, { waits: [], limit: 12e3 }); if (blob) await S.imgPut(id, blob, { pending: false }); } catch (e) { console.warn('取图失败', e); }
   }
   if (!blob) return null;
   const u = URL.createObjectURL(blob); urls.set(id, u); return u;
