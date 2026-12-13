@@ -65,6 +65,10 @@ try {
   t = await b.device(); net.block = /\/sw\.js$/; await t.go(s.url); r = await t.until((x) => x.s === 'retry', 20e3); net.block = null;
   const r3 = await t.until(ready, 60e3); check('sw.js 取不到时自动重试，恢复后装好', r.ok && r3.ok, `${r.trail}→${r3.trail}`); await t.close();
 
+  t = await b.device(); await t.cdp('Page.addScriptToEvaluateOnNewDocument', { source: `ServiceWorkerContainer.prototype.register=()=>Promise.reject(new TypeError('不让用'))` });
+  await t.go(s.url); r = await t.until((x) => x.s === 'none', 20e3);
+  check('浏览器不让装时说清楚，不赖网络', r.ok && /不支持离线使用/.test(await t.text('[data-offslot]')), r.trail); await t.close();
+
   t = await b.device(); net.slow = 2500; await t.go(`${s.url}#settings`); await t.until((x) => x.started && x.t > 0, 60e3); await t.sees(/测试连接/, 10e3);
   const d0 = (await t.state()).d;
   await t.ev(`(()=>{const x=document.querySelector('[name="owner"]');x.focus();x.select()})()`); await t.typeIn('some-user'); await t.ev('document.activeElement.blur()');

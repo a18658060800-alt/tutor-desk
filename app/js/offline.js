@@ -11,7 +11,7 @@ O.on = (fn) => { O.subs.add(fn); return () => O.subs.delete(fn); };
 const num = (x) => (x && x.total ? `（${x.done}/${x.total}）` : '');
 O.text = () => ({
   off: '开发模式，没有离线缓存',
-  none: '这个浏览器不能离线使用，请换成 Safari，也不要用无痕浏览',
+  none: '这个浏览器不支持离线使用',
   check: '正在核对离线文件…',
   wait: `正在下载离线文件${num(O)}`,
   retry: `网络不稳，稍后自动接着下${num(O)}`,
@@ -28,7 +28,7 @@ const inner = (full) => {
     return `<p class="offok ${st}">${T.esc(O.text())}</p>${O.up ? `<p class="small muted">正在下载新版本${num(O.up)}，下完自动换上</p>` : ''}<p class="small muted">版本 ${T.esc(O.version || (st === 'off' ? '开发版' : '…'))}</p>`;
   }
   const busy = st === 'wait' || st === 'retry';
-  const hint = busy ? '下完才能离线上课。中途关掉也不要紧，下次打开会接着下。' : st === 'fail' ? '换个网络，或者过一会儿再点。已经下好的不用重下。' : '';
+  const hint = busy ? '下完才能离线上课。中途关掉也不要紧，下次打开会接着下。' : st === 'fail' ? '换个网络，或者过一会儿再点。已经下好的不用重下。' : '联网时照常能用。上课请在 iPad 的 Safari 里添加到主屏幕，再从图标打开（不要用无痕浏览）。';
   return `<div class="offbar ${busy ? '' : 'bad'}" role="status"><div class="grow"><b>${T.esc(O.text())}</b>${hint ? `<span class="small muted">${hint}</span>` : ''}</div>${st === 'fail' ? '<button class="btn sm" type="button" data-offretry>接着下</button>' : ''}${busy ? `<i style="width:${O.total ? Math.round((O.done / O.total) * 100) : 0}%"></i>` : ''}</div>`;
 };
 O.slot = (full) => `<div data-offslot="${full ? 'full' : ''}">${inner(full)}</div>`;
@@ -37,7 +37,7 @@ document.addEventListener('click', (e) => { if (e.target.closest && e.target.clo
 
 const SW = 'serviceWorker' in navigator && location.protocol === 'https:' ? navigator.serviceWorker : null;
 const quiet = () => document.body.classList.contains('fs'); // 正在上课、演示、用白板时不打扰
-let reg = null, running = false, had = false, installed = false, checked = 0, heard = 0;
+let reg = null, running = false, had = false, installed = false, checked = 0, heard = 0, refused = 0;
 
 /* 等结果，但 100 秒没有任何动静就当这次断了 */
 const patient = (p) => {
@@ -61,8 +61,17 @@ const verify = (w) => new Promise((res) => {
   w.postMessage('check');
 });
 const attempt = async () => {
+  const t0 = performance.now();
   try { reg = await SW.register('sw.js'); }
-  catch (e) { reg = await SW.getRegistration(); if (!reg) throw e; } // 没网时注册会失败，装过的照样能用
+  catch (e) {
+    const took = performance.now() - t0;
+    reg = await SW.getRegistration().catch(() => null);
+    if (!reg) {
+      // 一瞬间就被拒绝，而网页自己明明取得到 sw.js：不是网络问题，是这个浏览器不让用（有些软件自带的浏览器就这样）
+      if (took < 100 && (await fetch('sw.js', { cache: 'no-store' }).then((r) => r.ok, () => false))) refused++;
+      throw e;
+    } // 没网时注册会失败，装过的照样能用
+  }
   if (!reg.active) {
     const w = reg.installing || reg.waiting;
     if (!w || !(await patient(outcome(w)))) return false;
@@ -83,6 +92,7 @@ O.start = async () => {
       if (installed && !quiet()) T.toast('离线文件下好了，以后没网也能打开', 4000);
       installed = false; watch(); break;
     }
+    if (refused > 1) { set({ state: 'none' }); break; }
     if (i >= pause.length) { set({ state: 'fail' }); break; }
     set({ state: 'retry' });
     await T.sleep(pause[i] * 1000);
