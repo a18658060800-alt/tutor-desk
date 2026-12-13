@@ -1,0 +1,12 @@
+# 学生、课、题库在私有仓库 tutor-desk-data 里，克隆到 data/：绝不能进这个公开仓库
+data/
+# 本地试卷、生成的讲义和临时文件
+试卷/
+out/
+# 发布时由 tools/build-sw.mjs 生成
+app/sw.js
+# 本机配置和依赖
+.claude/
+node_modules/
+.DS_Store
+Thumbs.db
