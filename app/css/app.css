@@ -39,8 +39,9 @@
   }
 }
 * { box-sizing: border-box; min-width: 0; }
-html, body { height: 100%; }
+html, body.fs { height: 100%; }
 body {
+  min-height: 100%; /* 不能写死高度：顶栏只在 body 的范围内吸顶，写死一屏高的话，长页面滚过一屏顶栏就跟着滚走 */
   margin: 0; background: var(--bg); color: var(--ink);
   font: 16px/1.6 var(--sans); overflow-x: clip;
   -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent;
@@ -66,6 +67,7 @@ svg { flex: none; }
 
 /* ---------- 顶栏 ---------- */
 #top, #tabs { visibility: visible; } /* index.html 先把它们藏起来，样式到了再显示 */
+#edge { background-color: var(--bg); } /* 顶边条，防止 iPad 把顶部弄糊，说明在 index.html */
 #top {
   position: sticky; top: 0; z-index: 20;
   height: calc(var(--top-h) + var(--safe-t)); padding: var(--safe-t) max(16px, var(--safe-r)) 0 max(16px, var(--safe-l));

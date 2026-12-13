@@ -166,5 +166,6 @@ iPad 上用“录入试卷”拍照、框题后，每道题是一张图片，标
 - 原生 JS，无构建：`node serve.js` → http://localhost:5320 预览（`.claude/launch.json` 里叫 jiajiao）。
 - 推到 main 后，GitHub Actions 会生成 `app/sw.js`（离线缓存清单）并发布到 GitHub Pages。iPad 打开时在后台只下变了的文件，下齐、核对过才换上，再下一次打开生效。
 - 上课必须能离线，国内连 GitHub 又慢又会断，所以离线安装和同步都按“随时会断”来写：逐个下载、按哈希校验、断点续传（`tools/build-sw.mjs`、`app/js/offline.js`），同步请求有时限、会重试（`app/js/sync.js`）。`app/` 里不要引用任何外站资源。改了这几个文件，发布前跑 `node tools/dev/test-offline.mjs` 和 `node tools/dev/test-sync.mjs`（要装 Edge 或 Chrome，各一两分钟）。
+- 页面最顶上有一条看不见的 `#edge`（`app/index.html`），是给 iPad 系统认颜色用的。没有它，或者有哪个页面把它藏掉、盖住，iPadOS 就会在顶部盖一层渐变模糊，把顶栏和上课工具栏弄糊，直到重开程序。电脑上看不出来，所以改了外壳样式或加了新页面要跑 `node tools/dev/test-top.mjs`。
 - 改存储格式要兼容 iPad 上已有的数据。td.mjs 直接加载 `app/js` 的 core / store / kb，不用另外同步改。
 - 测同步不要用真令牌：`tools/dev/fake-github.mjs` 是本地的假 GitHub（用法见文件头）。
