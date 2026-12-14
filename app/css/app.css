@@ -364,7 +364,15 @@ canvas.ink { position: absolute; inset: 0; width: 100%; height: 100%; pointer-ev
 }
 .stage { position: relative; overflow: hidden; touch-action: none; background: var(--surface); -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .stage canvas.plot { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* 图上标注：贴着图形的公式和数值（plot.js 的 s.tag），不挡拖动，笔迹（z 5）盖在它上面 */
+.tags { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.tag { position: absolute; left: 0; top: 0; padding: 1px 4px; border-radius: 5px; line-height: 1.3; font-weight: 600; white-space: nowrap; text-align: center;
+  text-shadow: 0 0 2px var(--surface), 0 0 2px var(--surface), 0 0 3px var(--surface), 0 0 5px var(--surface), 0 0 5px var(--surface); }
+.tag.over { background: color-mix(in srgb, var(--surface) 78%, transparent); } /* 没地方躲、只好压着线时才垫底色 */
+.tag .katex { font-size: 1.1em; }
+.tag.rows .katex .base { margin: 2px 0; } /* 几行时，分数线下面的字不要碰到下一行 */
 .ctrl { border-left: 1px solid var(--line); padding: 14px 16px calc(20px + var(--safe-b)); overflow: auto; display: grid; gap: 14px; align-content: start; grid-auto-rows: max-content; }
+.ctrl .seg { display: flex; } .ctrl .seg button { flex: 1 1 auto; padding: 5px 8px; font-size: 15px; line-height: 1.25; } /* 一排四个选项也不折行 */
 .ctrl h4 { font-size: 13px; color: var(--ink2); font-weight: 600; margin-bottom: -6px; }
 .sl { display: grid; gap: 2px; }
 .sl .lab { display: flex; justify-content: space-between; gap: 8px; font-size: 15px; }

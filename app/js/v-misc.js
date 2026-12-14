@@ -14,7 +14,13 @@ T.mountDemo = (container, id, { ctrlHidden = false } = {}) => {
   const stage = main.firstElementChild, ctrl = main.lastElementChild;
   let undo = null;
   if (!def) stage.innerHTML = '<p class="boot">找不到这个演示</p>';
-  else { try { undo = def.mount(stage, ctrl); } catch (e) { console.error(e); stage.innerHTML = `<p class="boot">演示出错：${T.esc(e.message)}</p>`; } }
+  else {
+    try {
+      undo = def.mount(stage, ctrl);
+      const sg = stage._stage, ck = T.P.check(ctrl, { label: '图上写出公式和数值', value: true, onChange: (v) => { sg.tagsOn = v; sg.draw(); } }); // 想先让学生自己写，就关掉
+      ctrl.prepend(ck.el);
+    } catch (e) { console.error(e); stage.innerHTML = `<p class="boot">演示出错：${T.esc(e.message)}</p>`; }
+  }
   return {
     def, main, stage, ctrl,
     destroy() { try { if (undo) undo(); } catch (e) { console.error(e); } main.remove(); },
