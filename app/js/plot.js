@@ -26,6 +26,37 @@ P.add = (xs, d = 2) => { // 加法算式：写出来的几个数要对得上；�
   const sum = xs.reduce((s, x) => s + x, 0), n = (v, k) => Math.round(v * 10 ** k), k = [d, d + 1].find((j) => xs.reduce((s, x) => s + n(x, j), 0) === n(sum, j));
   return xs.map((x) => P.tn(x, k ?? d)).join('+') + (k === undefined ? '\\approx ' : '=') + P.tn(sum, k ?? d);
 };
+/* 找零点：g 在 [a, b] 里等于 0 的 x，从左到右。先等分取样，再细找：
+   变号 → 二分，但跳过去的（取整函数、渐近线两侧）不算；碰到 0 又折回去（相切、重根、折线的尖）→ 找最低点，touch: false 时不要；
+   一整段都是 0 → 只取两头；定义域的端点（√x 在 0 处）也看一眼。
+   附近的整数、分数、π 的几分之几代进去正好成立（ok），就取它，免得差一点点写成“约”。tiny：比它小就当作 0。 */
+P.roots = (g, a, b, { n = 500, tiny = 1e-12, touch = true, ok = (q) => Math.abs(g(q)) < 1e-9 } = {}) => {
+  const abs = Math.abs, zero = (v) => abs(v) <= tiny, X = (i) => a + (b - a) * i / n, Y = Array.from({ length: n + 1 }, (_, i) => g(X(i))), out = [];
+  const near = (x) => [...[100, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((d) => Math.round(x * d) / d), Math.round(x / Math.PI * 12) * Math.PI / 12].find((q) => abs(q - x) < 2e-5 && ok(q));
+  const add = (x, lim) => { const q = near(x); if (q !== undefined) out.push(q); else if (abs(g(x)) < lim) out.push(x); };
+  const half = (lo, hi, same) => { for (let k = 0; k < 60; k++) { const m = (lo + hi) / 2; if (same(m)) lo = m; else hi = m; } return (lo + hi) / 2; }; // same(m)：m 和 lo 是一边的
+  const dip = (lo, hi) => { for (let k = 0; k < 80; k++) { const d = (hi - lo) / 3; if (abs(g(lo + d)) < abs(g(hi - d))) hi -= d; else lo += d; } add((lo + hi) / 2, 1e-10); };
+  const end = (z, o) => { // 一段 0 的一头。出去以后还是几乎为 0 的不算（2ˣ 往左只是越来越贴近 0）；跳出去的不标（取整函数）
+    const s = Math.sign(o - z), x = half(z, o, (m) => zero(g(m))); if (abs(g(x + s * 1e-3)) <= tiny * 1e4) return false;
+    if (abs(g(x + s * 1e-13)) < 1e-6) add(x, Infinity); return true;
+  };
+  const edge = (inn, outer) => { const q = near(half(inn, outer, (m) => isFinite(g(m)))); if (q !== undefined) out.push(q); };
+  let p = -1, run = 0; // p：左边最近一个不是 0 的取样点，-1 表示没有；run：它后面连着几个 0
+  for (let j = 0; j <= n + 1; j++) {
+    const y = j > n ? NaN : Y[j];
+    if (j && j <= n && isFinite(y) !== isFinite(Y[j - 1])) edge(...(isFinite(y) ? [X(j), X(j - 1)] : [X(j - 1), X(j)]));
+    if (!isFinite(y)) { if (run > 2 && p >= 0) end(X(p + 1), X(p)); p = -1; run = 0; continue; }
+    if (zero(y)) { run++; continue; }
+    const flat = run > 2 && [p >= 0 && end(X(p + 1), X(p)), end(X(j - 1), X(j))].some(Boolean);
+    if (p >= 0 && !flat) {
+      if (y * Y[p] < 0) add(half(X(p), X(j), (m) => g(m) * Y[p] > 0), 1e-6);
+      else if (touch && run) dip(X(p), X(j));
+      else if (touch && p > 0 && Y[p - 1] * y > 0 && abs(Y[p]) <= abs(y) && abs(Y[p]) <= abs(Y[p - 1]) && abs(Y[p]) < .4 * Math.max(abs(y), abs(Y[p - 1]))) dip(X(p - 1), X(j)); // 真碰到 0 的话，最低的取样点一定比旁边低得多
+    }
+    p = j; run = 0;
+  }
+  return out.sort((u, v) => u - v).filter((x, i) => !i || x - out[i - 1] > 1e-7);
+};
 const piLabel = (k) => { // k 个 π/2
   if (k === 0) return '0';
   const n = k % 2 === 0 ? k / 2 : k; const den = k % 2 === 0 ? '' : '/2';
@@ -131,19 +162,19 @@ class Stage {
      area 多边形（像素坐标）：写在里面，尽量靠中间。fix 'l' | 'c' | 'r'：就放在 px 那里，按左 / 中 / 右对齐，不避让（坐标轴的名字）。
      点：dir 优先放在哪个方向（度，0 向右、90 向上），center 先试着放在正中。
      线：prefer 优先放在全长的哪里（0–1），side 优先在行进方向的左边（1）还是右边（-1）。rings 往外找几圈（默认 2）。
-     keep：关掉“图上写出公式和数值”时还留着的字（点的名字）。opt：实在没地方就不写。lim [左,上,右,下]：只能写在这个范围里（像素，默认整个画布）。 */
+     keep：关掉“图上写出公式和数值”时还留着的字（点的名字）。opt：实在没地方就不写。lead：离点远了就牵一根细线，免得认错。lim [左,上,右,下]：只能写在这个范围里（像素，默认整个画布）。 */
   tag(key, src, o = {}) { if (this.tagsOn || o.keep) this.want.push({ key, src: this.tagsOn ? src : o.keep, o }); }
   layTags() {
     const now = performance.now(), dt = Math.min(60, now - (this._tagT || 0)); this._tagT = now; this.placed.length = 0;
-    const live = new Set(), k = Math.min(1, Math.max(.82, this.w / 640));
+    const live = new Set(), k = Math.min(1, Math.max(.82, this.w / 640)), col = (o) => o.color || this.c.ink;
     for (const t of this.want) {
       let r = this.tags.get(t.key);
       if (!r) { const el = document.createElement('div'); el.className = 'tag'; this.tagBox.append(el); this.tags.set(t.key, r = { el, src: null, slot: null, x: null, ox: 0, oy: 0, dirty: true }); }
       t.r = r; live.add(r);
       if (r.src !== t.src) { r.el.innerHTML = T.texInline(t.src); r.el.classList.toggle('rows', t.src.includes('\n')); r.src = t.src; r.dirty = true; }
-      const size = Math.round((t.o.size || 17) * k * 10) / 10, col = t.o.color || this.c.ink;
+      const size = Math.round((t.o.size || 17) * k * 10) / 10;
       if (r.size !== size) { r.el.style.fontSize = size + 'px'; r.size = size; r.dirty = true; }
-      if (r.col !== col) r.el.style.color = r.col = col;
+      if (r.col !== col(t.o)) r.el.style.color = r.col = col(t.o);
       const al = t.o.fix === 'l' ? 'left' : t.o.fix === 'r' ? 'right' : ''; if (r.al !== al) r.el.style.textAlign = r.al = al; // 默认居中，见 app.css
       if (r.off) { r.el.hidden = r.off = false; r.x = null; r.dirty = true; }
     }
@@ -159,7 +190,7 @@ class Stage {
       for (const p of cand) {
         const out = Math.max(0, bl - p.x + hw) + Math.max(0, p.x + hw - br) + Math.max(0, bt - p.y + hh) + Math.max(0, p.y + hh - bb);
         const on = this.load(p.x - hw + 3, p.y - hh + 3, p.x + hw - 3, p.y + hh - 3); // 边上有留白，往里收 3 px
-        const cost = p.cost + (out ? 160 + out * 5 : 0) + on * 1.2 + (on > 6 ? 24 : 0) - (p.id === r.slot ? 18 : 0); // 压到一点线也难看，所以另加 24
+        const cost = p.cost + (out ? 160 + out * 5 : 0) + on * 1.2 + (on > 6 ? (o.lead ? 36 : 24) : 0) - (p.id === r.slot ? 18 : 0); // 压到一点线也难看，所以另加 24
         if (cost < bc) { bc = cost; best = p; over = on > 12; }
       }
       const hide = !best || (o.opt && bc > (r.shy ? 60 : 100));
@@ -173,6 +204,10 @@ class Stage {
       if (Math.hypot(r.ox, r.oy) < .6) r.ox = r.oy = 0; else moving = true;
       r.slot = best.id; r.x = x + r.ox; r.y = y + r.oy;
       r.el.style.transform = `translate(${(r.x - hw).toFixed(1)}px,${(r.y - hh).toFixed(1)}px)`;
+      if (o.lead && q) {
+        const dx = T.clamp(q[0], r.x - hw + 2, r.x + hw - 2) - q[0], dy = T.clamp(q[1], r.y - hh + 4, r.y + hh - 4) - q[1], L = Math.hypot(dx, dy), c = this.ctx;
+        if (L > 20) { const a = [q[0] + dx / L * 7, q[1] + dy / L * 7, q[0] + dx * (1 - 2 / L), q[1] + dy * (1 - 2 / L)]; c.save(); c.globalAlpha = .6; c.strokeStyle = col(o); c.lineWidth = 1; c.beginPath(); c.moveTo(a[0], a[1]); c.lineTo(a[2], a[3]); c.stroke(); c.restore(); this.markLine(...a); }
+      }
       this.mark(x - hw - 6, y - hh + 3, x + hw + 6, y + hh - 3, TEXT); // 左右多占一点：并排的两条要隔开，不然会连成一句
       this.placed.push({ key, x0: x - hw, y0: y - hh, x1: x + hw, y1: y + hh, cost: bc });
     }
@@ -355,12 +390,17 @@ class Stage {
     const c = this.ctx; c.save(); this.style(o); c.beginPath();
     const a = Math.max(this.xmin, o.from ?? -Infinity), b = Math.min(this.xmax, o.to ?? Infinity);
     const n = Math.ceil((this.X(b) - this.X(a)) / 1.5);
+    const jump = (lo, hi) => { // 这两点之间是不是跳了一下（取整函数）：对半分下去，落差一直不变小
+      let u = f(lo), v = f(hi); const d = Math.abs(v - u);
+      for (let k = 0; k < 12; k++) { const m = (lo + hi) / 2, y = f(m); if (!isFinite(y)) return true; if (Math.abs(y - u) > Math.abs(v - y)) { hi = m; v = y; } else { lo = m; u = y; } if (Math.abs(v - u) < d * .6) return false; }
+      return true;
+    };
     let pen = false, py0 = 0, mx = 0, my = 0;
     for (let i = 0; i <= n; i++) {
       const x = a + (b - a) * i / n; const y = f(x);
       if (!isFinite(y)) { pen = false; continue; }
       const px = this.X(x), py = this.Y(y);
-      if (pen && Math.abs(py - py0) > this.h * 1.5) pen = false;
+      if (pen && (Math.abs(py - py0) > this.h * 1.5 || (Math.abs(py - py0) > 4 && jump(a + (b - a) * (i - 1) / n, x)))) pen = false;
       if (py < -this.h * 4 || py > this.h * 5) { pen = false; py0 = py; continue; }
       if (pen) { c.lineTo(px, py); if (Math.abs(px - mx) + Math.abs(py - my) > 4) { this.markLine(mx, my, px, py, o.dash || o.alpha < .7 ? LINE - 1 : LINE); mx = px; my = py; } } else { c.moveTo(px, py); mx = px; my = py; }
       pen = true; py0 = py;

@@ -26,8 +26,19 @@ const rootsTex = (a, b, c) => { // ax²+bx+c=0 的根，从小到大：1-\sqrt{7
 const is = (v) => { const e = num(v); return e === null ? `\\approx ${tn(v)}` : `=${e}`; };
 const isRoot = (q, max) => { const e = root(q, max); return e === null ? `\\approx ${tn(Math.sqrt(q))}` : `=${e}`; };
 const small = (s) => s.replaceAll('\\dfrac', '\\frac'); // 地方小，用小一号的分数
-const pt = (x, y) => { // 坐标；一个是分数，另一个也写成分数
-  const p = num(x), q = num(y); if (p === null || q === null) return `约 $(${tn(x)},${tn(y)})$`; if (!(p + q).includes('frac')) return `$(${p},${q})$`;
+const nice = (v) => { // num 之外，再认几种学生会写的准确值：\dfrac{\pi}{2}、1+\sqrt{2}、\dfrac{1}{e}、\ln 2；认不出返回 null
+  const e = num(v); if (e !== null || !(Math.abs(v) < 50)) return e;
+  const near = (x, max) => { for (let d = 1; d <= max; d++) { const n = Math.round(x * d); if (n && Math.abs(n) <= 24 && Math.abs(x * d - n) < 1e-8) return [Math.abs(n), d]; } return null; }, sg = v < 0 ? '-' : '';
+  const p = near(v / Math.PI, 12); if (p) return sg + over(`${p[0] === 1 ? '' : p[0]}\\pi`, p[1]);
+  for (let A = 1; A <= 6; A++) for (let B = -24; B <= 24; B++) { const C = -(A * v + B) * v, c = Math.round(C); if (Math.abs(C - c) < 1e-9 && B * B > 4 * A * c) return rootsTex(A, B, c)[v > -B / (2 * A) ? 1 : 0]; } // 是某个整系数二次方程的根
+  for (const [k, s] of [[1, 'e'], [2, 'e^{2}']]) {
+    const m = near(v / Math.exp(k), 4), w = near(v * Math.exp(k), 4);
+    if (m) return sg + over(`${m[0] === 1 ? '' : m[0]}${s}`, m[1]); if (w) return `${sg}\\dfrac{${w[0]}}{${w[1] === 1 ? '' : w[1]}${s}}`;
+  }
+  const l = near(Math.exp(v), 12); return l && (l[1] === 1 ? `\\ln ${l[0]}` : l[0] === 1 ? `-\\ln ${l[1]}` : `\\ln\\dfrac{${l[0]}}{${l[1]}}`);
+};
+const pt = (x, y, exact = num) => { // 坐标；一个是分数，另一个也写成分数
+  const p = exact(x), q = exact(y); if (p === null || q === null) return `约 $(${tn(x)},${tn(y)})$`; if (!(p + q).includes('frac')) return `$(${p},${q})$`;
   const [a, b] = [[x, p], [y, q]].map(([v, s]) => { const r = ratio(v); return r ? (v < 0 ? '-' : '') + over(Math.abs(r[0]), r[1]) : s; }); return `$\\left(${a},${b}\\right)$`;
 };
 /* TeX 多项式：[[系数, 'x^2'], ...] */
@@ -590,7 +601,7 @@ T.demo({
   desc: '输入最多三个函数，含参数自动出滑块；可看切线斜率、零点、极值和交点。',
   mount(host, ctrl) {
     const F = [{ src: 'a^x', col: 'ink' }, { src: 'log(a,x)', col: 'red' }, { src: 'x', col: 'blue' }];
-    const params = { a: 2 }; let tanX = 1, showTan = false, showPts = true;
+    const params = { a: 2 }; let tanX = 1, showTan = false, showPts = true, memo = { key: '', pts: [] };
     const fns = () => F.filter((f) => f.fn);
     const ev = (f, x) => { try { return f.fn({ ...params, x }); } catch { return NaN; } };
     const der = (f, x) => (ev(f, x + 1e-5) - ev(f, x - 1e-5)) / 2e-5;
@@ -603,46 +614,42 @@ T.demo({
         s.grid(); s.axes();
         fns().forEach((f) => s.fn((x) => ev(f, x), { color: s.c[f.col], width: 2.6 }));
         const pts = showPts ? special(s) : [];
-        pts.forEach((p) => s.dot(p.x, p.y, { r: 4.5, color: p.col, hollow: p.hollow }));
+        pts.forEach((p) => s.dot(p.x, p.y, { r: 4.5, color: s.c[p.col], hollow: p.hollow }));
         if (showTan && F[0].fn) {
           const y0 = ev(F[0], tanX), k = der(F[0], tanX), line = (x) => y0 + k * (x - tanX);
           if (isFinite(y0) && isFinite(k)) {
             s.fn(line, { color: s.c.amber, width: 2, dash: [8, 6] }); s.handle(tanX, y0, s.c.amber);
-            s.tag('tk', `切点 ${pt(tanX, y0)}，斜率 $f'(${tn(tanX)})${val(k, 3)}$`.replace(' 约', '约'), { at: [tanX, y0], dir: k > 0 ? -45 : 45, gap: 13, color: s.c.amber, size: 15 });
+            s.tag('tk', `切点 ${pt(tanX, y0, nice)}，斜率 $f'(${tn(tanX)})${val(k, 3)}$`.replace(' 约', '约'), { at: [tanX, y0], dir: k > 0 ? -45 : 45, gap: 13, color: s.c.amber, size: 15 });
             s.tag('tl', `切线 $y${P.exact(k) && P.exact(y0 - k * tanX) ? '=' : '\\approx '}${tx([[k, 'x'], [y0 - k * tanX, '']])}$`, { fn: line, prefer: .15, color: s.c.amber });
           }
         }
         // 每条曲线旁边写表达式（参数已代入）；点太挤时，放不下的坐标不写
-        pts.forEach((p, i) => s.tag('p' + i, pt(p.x, p.y), { at: [p.x, p.y], dir: p.kind === 'e' ? 90 : 50, color: p.col, size: 14, opt: true }));
+        pts.slice(0, 36).forEach((p) => s.tag('p' + p.id, pt(p.x, p.y, nice), { at: [p.x, p.y], dir: p.dir, color: s.c[p.col], size: 14, opt: true, lead: true }));
         F.forEach((f, i) => { if (f.fn) s.tag('f' + i, `$${'fgh'[i]}(x)=${f.tex(params)}$`, { fn: (x) => ev(f, x), prefer: [.88, .86, .16][i], color: s.c[f.col], size: 19, keep: `$${'fgh'[i]}(x)$` }); });
       },
     });
     st.setView(-6, 6, -4, 6);
-    function special(st) {
-      const out = []; const list = fns(); if (!list.length) return out;
-      const a = st.xmin, b = st.xmax, N = 500;
-      const neat = (x, g, eps) => [100, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((d) => Math.round(x * d) / d).find((q) => Math.abs(q - x) < 1e-5 && (Math.abs(g(q)) < eps || Math.abs(g(q + 2e-5) - g(q - 2e-5)) > .01)) ?? x; // 二分法找到的位置有一点点误差：附近的整数、分数代进去正好成立（或者正好是折线的拐点），就是它
-      const scan = (g, kind, col, hollow) => {
-        let x0 = a, y0 = g(a);
-        for (let i = 1; i <= N && out.length < 24; i++) {
-          const x1 = a + (b - a) * i / N, y1 = g(x1);
-          const nil = (v) => Math.abs(v) < 1e-7, z0 = nil(y0); // 一整段都是 0（常数函数、|x−1|+|x−2| 的平底）时只标两端，不逐点标
-          if (!(z0 && nil(y1)) && isFinite(y0) && isFinite(y1) && y0 * y1 <= 0 && Math.abs(y0 - y1) < (b - a)) {
-            let lo = x0, hi = x1, glo = y0;
-            for (let k = 0; k < 40; k++) { const m = (lo + hi) / 2, gm = g(m); if (z0 ? !nil(gm) : nil(gm) || glo * gm <= 0) hi = m; else { lo = m; glo = gm; } }
-            const xm = (lo + hi) / 2, dup = out.some((p) => p.kind === kind && p.col === col && Math.abs(p.x - xm) < (b - a) / N / 2); // 正好落在取样点上会找到两次
-            if (!dup && (Math.abs(g(xm)) < 1e-3 || kind !== 'z')) out.push({ x: neat(xm, g, kind === 'e' ? 1e-7 : 1e-9), kind, col, hollow });
-          }
-          x0 = x1; y0 = y1;
-        }
+    function special(s) { // 先交点（每两个函数之间都找），再零点、极值点；挤在同一处的只标一个。式子、参数、视野都没变就用上次的结果
+      const key = JSON.stringify([F.map((f) => (f.fn ? f.src : '')), params, s.xmin, s.xmax, s.ymin, s.ymax]); if (key === memo.key) return memo.pts;
+      const list = fns(), old = memo.pts, pts = [], dist = (p, q) => Math.hypot((p.x - q.x) * s.sx, (p.y - q.y) * s.sy), find = (g, o) => P.roots(g, s.xmin, s.xmax, o);
+      const put = (kind, f, xs, col) => {
+        if (xs.length > 24) return; // 太密了，标出来也看不清，放大以后再标
+        xs.forEach((x) => { const p = { x, y: kind === 'z' ? 0 : ev(f, x), kind, f, col, hollow: kind === 'z' }; if (p.y > s.ymin && p.y < s.ymax && !pts.some((q) => dist(p, q) < 3)) pts.push(p); });
       };
-      list.forEach((f) => {
-        const col = st.c[f.col];
-        scan((x) => ev(f, x), 'z', col, true);
-        scan((x) => der(f, x), 'e', col, false);
+      list.forEach((f, i) => list.slice(i + 1).forEach((g) => put('i', f, find((x) => ev(f, x) - ev(g, x)), 'teal')));
+      list.forEach((f) => put('z', f, find((x) => ev(f, x)), f.col));
+      list.forEach((f) => { // 极值点：导数变号，或者正好是折线的拐点；函数自己跳一下的地方不算
+        const d = (x) => der(f, x), xs = find(d, { touch: false, tiny: 1e-8, ok: (q) => Math.abs(d(q)) < 1e-7 || Math.abs(d(q + 2e-5) - d(q - 2e-5)) > .01 });
+        put('e', f, xs.filter((x) => Math.abs(ev(f, x + 1e-7) - ev(f, x - 1e-7)) < 1e-3), f.col);
       });
-      if (list.length >= 2) scan((x) => ev(list[0], x) - ev(list[1], x), 'i', st.c.teal, false);
-      return out.map((p) => ({ ...p, y: p.kind === 'i' ? ev(list[0], p.x) : ev(F.find((f) => st.c[f.col] === p.col && f.fn) || list[0], p.x) })).filter((p) => isFinite(p.y) && p.y > st.ymin && p.y < st.ymax);
+      const d = 20 / s.sx; pts.forEach((p) => { // 从这个点出去的几条线，哪两条之间最空，坐标就写在哪边；差不多空就写上面
+        const ang = list.filter((f) => Math.abs(ev(f, p.x) - p.y) * s.sy < 2).flatMap((f) => [-d, d].map((h) => Math.atan2((ev(f, p.x + h) - p.y) * s.sy, h * s.sx) / D2R)).filter(isFinite).sort((u, v) => u - v); let wide = 0; p.dir = 50;
+        ang.forEach((a, i) => { const b = ang[i + 1] ?? ang[0] + 360, mid = (a + b) / 2, w = b - a + (Math.sin(mid * D2R) > 0 ? 20 : 0); if (w > wide) { wide = w; p.dir = mid; } });
+      });
+      const used = new Set(); // 平移、调参以后认出还是原来那个点，编号不变，坐标就不会在点之间换来换去
+      pts.forEach((p) => { const [q] = old.filter((o) => o.kind === p.kind && o.f === p.f && !used.has(o.id) && dist(o, p) < 40).sort((u, v) => dist(u, p) - dist(v, p)); if (q) used.add(p.id = q.id); });
+      const busy = new Set([...used, ...old.map((o) => o.id)]); pts.forEach((p) => { if (p.id === undefined) { let k = 0; while (busy.has(k)) k++; busy.add(p.id = k); } });
+      memo = { key, pts }; return pts;
     }
     // 输入框
     const rows = F.map((f, i) => {

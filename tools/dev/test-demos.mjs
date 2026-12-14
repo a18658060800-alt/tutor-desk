@@ -6,6 +6,16 @@ import { ROOT, browser, check, finish, oops, site, sleep } from './lab.mjs';
 
 const only = process.argv.slice(2), dir = join(ROOT, 'out', 'demos'), s = site(5396), b = await browser();
 
+/* 函数实验室：输入这些函数，图上应该标出这些零点、极值点、交点（横屏、默认视野），一个不多一个不少 */
+const POINTS = [
+  [['x^2'], '(0,0)'], [['x^3'], '(0,0)'], [['x^2', 'x'], '(0,0) (1,1)'], [['x^2', '2x-1'], '(0,0) (0.5,0) (1,1)'], [['1/x'], ''], [['2^x'], ''], [['tan(x)'], '(-\\pi,0) (0,0) (\\pi,0)'],
+  [['x^3-3x', 'x', '-x'], '(0,0) (2,2) (-2,-2) (\\sqrt{2},-\\sqrt{2}) (-\\sqrt{2},\\sqrt{2}) (\\sqrt{3},0) (-\\sqrt{3},0) (-1,2) (1,-2)'],
+  [['sin(x)'], '(0,0) (\\pi,0) (-\\pi,0) (\\dfrac{\\pi}{2},1) (-\\dfrac{\\pi}{2},-1) (\\dfrac{3\\pi}{2},-1) (-\\dfrac{3\\pi}{2},1)'],
+  [['e^x', 'e*x', 'ln(x)'], '(1,e) (0,0) (1,0)'], [['x*e^x'], '(0,0) (-1,-\\dfrac{1}{e})'], [['1.4^x', 'x'], '约(1.89,1.89) 约(4.41,4.41) (0,0)'],
+  [['sqrt(x)', 'x-1'], '(0,0) (1,0) (\\dfrac{3+\\sqrt{5}}{2},\\dfrac{1+\\sqrt{5}}{2})'], [['|x-1|+|x+2|', '4'], '(-2.5,4) (1.5,4) (-2,3) (1,3)'],
+  [['floor(x)', 'x-0.5'], '(-3.5,-4) (-2.5,-3) (-1.5,-2) (-0.5,-1) (0.5,0) (1.5,1) (2.5,2) (3.5,3) (4.5,4) (5.5,5)'],
+];
+
 /* 在页面里跑：driver() 每走一步停一下，step() 检查这一步的画面 */
 const DRIVER = `(()=>{
   const errs = window.__errs = []; addEventListener('error', (e) => errs.push(e.message)); const ce = console.error; console.error = (...a) => { errs.push(a.map(String).join(' ')); ce(...a); };
@@ -71,6 +81,15 @@ try {
         if (shots++ < 6) { await sleep(350); mkdirSync(dir, { recursive: true }); writeFileSync(join(dir, `${id}-${name}-${shots}.png`), Buffer.from((await t.cdp('Page.captureScreenshot', { format: 'png' })).data, 'base64')); }
       }
       check(`${name} ${title}：${n} 个画面`, !bad.length, bad.length ? `${bad.length} 个有问题\n    ${bad.slice(0, 6).join('\n    ')}` : '');
+    }
+    if (name === '横屏' && demos.some(([id]) => id === 'graph')) {
+      await t.ev(`T.go('demos')`); await sleep(120); await t.ev(`T.go('d-graph')`); await sleep(350); const bad = [], line = (l) => l.filter(Boolean).sort().join(' ');
+      for (const [fs, want] of POINTS) {
+        const got = await t.ev(`(()=>{const q=${JSON.stringify(fs)};[...document.querySelectorAll('.ctrl input')].filter((e)=>e.type==='text').forEach((e,k)=>{e.value=q[k]||'';e.dispatchEvent(new Event('input'))});
+          const s=document.querySelector('.stage')._stage;s.drawNow();return [...s.tags].filter(([k,r])=>/^p/.test(k)&&!r.off).map(([,r])=>r.src.replace(/[$ ]|\\\\left|\\\\right/g,''))})()`);
+        if (line(got) !== line(want.split(' '))) bad.push(`${fs.join('、')}：标了 ${line(got) || '（没有）'}，应为 ${line(want.split(' ')) || '（没有）'}`);
+      }
+      check(`函数图像实验室标出的点：${POINTS.length} 组已知答案的函数`, !bad.length, bad.join('\n    '));
     }
     console.log(`  （${name}画一帧最慢 ${slow.toFixed(1)} 毫秒）`); await t.close();
   }

@@ -167,6 +167,6 @@ iPad 上用“录入试卷”拍照、框题后，每道题是一张图片，标
 - 推到 main 后，GitHub Actions 会生成 `app/sw.js`（离线缓存清单）并发布到 GitHub Pages。iPad 打开时在后台只下变了的文件，下齐、核对过才换上，再下一次打开生效。
 - 上课必须能离线，国内连 GitHub 又慢又会断，所以离线安装和同步都按“随时会断”来写：逐个下载、按哈希校验、断点续传（`tools/build-sw.mjs`、`app/js/offline.js`），同步请求有时限、会重试（`app/js/sync.js`）。`app/` 里不要引用任何外站资源。改了这几个文件，发布前跑 `node tools/dev/test-offline.mjs` 和 `node tools/dev/test-sync.mjs`（要装 Edge 或 Chrome，各一两分钟）。
 - 页面最顶上有一条看不见的 `#edge`（`app/index.html`），是给 iPad 系统认颜色用的。没有它，或者有哪个页面把它藏掉、盖住，iPadOS 就会在顶部盖一层渐变模糊，把顶栏和上课工具栏弄糊，直到重开程序。电脑上看不出来，所以改了外壳样式或加了新页面要跑 `node tools/dev/test-top.mjs`。
-- 演示里的表达式、坐标、力、长度、角度都直接写在图上对象的旁边：用 `s.tag`（`app/js/plot.js`，小图像里用 `ch.tag`），会自动找空地、互相避让；`keep` 是老师关掉“图上写出公式和数值”以后还留着的字（点的名字、已知条件）。数写得准用 `=`，四舍五入过的用 `≈`（`P.val`）；数学里能写成根式、分数的写准确值（`demos-math.js` 开头的 `is`、`isRoot`、`pt`）。改了 `plot.js` 或 `demos-*.js`，发布前跑 `node tools/dev/test-demos.mjs`（两分钟左右）：每个选项、每根滑块的两头、能拖的点都走一遍，报错、公式写错、字叠在一起、跑出画面都会列出来，截图在 `out/demos/`。
+- 演示里的表达式、坐标、力、长度、角度都直接写在图上对象的旁边：用 `s.tag`（`app/js/plot.js`，小图像里用 `ch.tag`），会自动找空地、互相避让；`keep` 是老师关掉“图上写出公式和数值”以后还留着的字（点的名字、已知条件）。数写得准用 `=`，四舍五入过的用 `≈`（`P.val`）；数学里能写成根式、分数的写准确值（`demos-math.js` 开头的 `is`、`isRoot`、`pt`；`nice` 还认得 π、e、ln）。零点、极值点、交点都用 `P.roots` 找，它分得清相切、重根和跳跃，不要另写“看变号”。改了 `plot.js` 或 `demos-*.js`，发布前跑 `node tools/dev/test-demos.mjs`（两分钟左右）：每个选项、每根滑块的两头、能拖的点都走一遍，报错、公式写错、字叠在一起、跑出画面都会列出来，截图在 `out/demos/`；还会拿一批已知答案的函数核对标出来的点。
 - 改存储格式要兼容 iPad 上已有的数据。td.mjs 直接加载 `app/js` 的 core / store / kb，不用另外同步改。
 - 测同步不要用真令牌：`tools/dev/fake-github.mjs` 是本地的假 GitHub（用法见文件头）。
