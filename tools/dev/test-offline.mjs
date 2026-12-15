@@ -21,8 +21,8 @@ try {
   await s.down(); await t.reload(); r = await t.until(ready, 20e3);
   const look = await t.ev(`(async()=>{await document.fonts.load('16px KaTeX_Main');return {font:document.fonts.check('16px KaTeX_Main'),top:getComputedStyle(document.getElementById('top')).visibility}})()`).catch(() => ({}));
   check('服务器关掉后刷新，照样打开，字体和样式都在', r.ok && look.font && look.top === 'visible' && !!(await t.sees(/欢迎使用/, 5000)), r.trail);
-  await t.close(); t = await t.tab(); await t.go(`${s.url}#demos`); r = await t.until(ready, 20e3);
-  check('没网时新开一页，直达演示页', r.ok && !!(await t.sees(/二次函数[\s\S]*(浮力|透镜|电路)/, 5000)));
+  await t.close(); t = await t.tab(); await t.go(`${s.url}#demos-pj`); r = await t.until(ready, 20e3); // 演示按课分开：直接打开初中物理那一栏
+  check('没网时新开一页，直达演示页', r.ok && !!(await t.sees(/凸透镜[\s\S]*浮力/, 5000)));
 
   touch('css/app.css', 'v2'); s.build(); Object.assign(net, { fail: 0, slow: 50 }); s.log = []; await s.up();
   const v1 = r.last.v, said = await t.ev('T.offline.update()');

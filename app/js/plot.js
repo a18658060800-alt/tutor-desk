@@ -1,9 +1,34 @@
-/* 数理家教台 · 演示用画布工具：坐标系、平移缩放、拖动手柄、控件 */
+/* 数理家教台 · 演示名单，演示用的画布工具：坐标系、平移缩放、拖动手柄、图上标注、控件 */
 (() => {
 'use strict';
 const P = T.P = {};
+
+/* ---------- 演示名单 ----------
+   cases：典型情形，一行一个 [编号, 名字, 一打开的样子, 课程]。“一打开的样子”交给 mount 的第三个参数，没写到的量用默认值；
+   排第一的就是直接点卡片打开的那种。不写课程，就算在 course 名下。
+   also：同一个演示在另一门课里换个名字、换几种情形，例如二次函数到了高中是“二次函数与不等式”。初中的不要出现高中才学的东西（mount 里看 init.cid）。 */
 T.DEMOS = [];
-T.demo = (def) => T.DEMOS.push(def);
+T.demo = (def) => T.DEMOS.push({ cases: [], ...def });
+const face = (d, cid) => { // 这个演示在这门课里叫什么、在哪一章、有哪几种情形
+  const as = d.course === cid ? {} : d.also && d.also[cid]; if (!as) return null;
+  const f = { ...d, ...as, def: d, cid, cases: d.cases.filter((c) => (c[3] || d.course) === cid).map(([id, name, init]) => ({ id, name, init })) };
+  const kps = T.KB.kpsOf(cid), kp = f.kps.find((id) => id.startsWith(cid + '.')), no = kps.findIndex((k) => k.id === kp); // 章节看它在这门课里的第一个知识点
+  return { ...f, no, unit: no < 0 ? '' : kps[no].unit.replace(/（.*/, ''), ref: cid === d.course ? d.id : `${d.id}.${f.cases[0].id}` };
+};
+T.demosOf = (cid) => T.DEMOS.map((d) => face(d, cid)).filter(Boolean).sort((a, b) => a.no - b.no); // 按课本章节排
+/* 'quad'、'quad.one' → 哪个演示、哪门课、哪种情形（cs）。没写情形时，cid 这门课里有就按这门课的来 */
+T.findDemo = (ref, cid) => {
+  const [id, k] = String(ref || '').split('.'), d = T.DEMOS.find((x) => x.id === id); if (!d) return null;
+  const c = k && d.cases.find((x) => x[0] === k), f = (!c && cid && face(d, cid)) || face(d, (c && c[3]) || d.course);
+  return { ...f, cs: f.cases.find((x) => x.id === k) || f.cases[0] };
+};
+T.demoRef = (b) => (b.case ? `${b.demo}.${b.case}` : b.demo || ''); // 备课环节里存的是 demo 和 case
+/* 挂载一个演示（hit：findDemo 的结果）。quiet：只画一张静止的图（缩略图），动画一律不动。loops：它用到的动画，翻页时好停住 */
+let crew = null;
+T.runDemo = (hit, host, ctrl, quiet) => {
+  const old = crew, mine = crew = { loops: [], quiet }, init = JSON.parse(JSON.stringify({ ...(hit.cs && hit.cs.init), cid: hit.cid })); // 拖动会改坐标，所以给一份拷贝
+  try { return { undo: hit.def.mount(host, ctrl, init), loops: mine.loops }; } finally { crew = old; }
+};
 
 P.cssColors = () => {
   const cs = getComputedStyle(document.documentElement);
@@ -87,14 +112,19 @@ class Stage {
     host.append(this.cv);
     this.ctx = this.cv.getContext('2d'); this.ctx._st = this;
     this.tagBox = document.createElement('div'); this.tagBox.className = 'tags'; host.append(this.tagBox); host._stage = this;
-    this.tags = new Map(); this.want = []; this.placed = []; this.tagsOn = true;
+    this.mini = host._mini || 0; // 缩略图：每个逻辑像素画几个点
+    this.tags = new Map(); this.want = []; this.placed = []; this.tagsOn = !this.mini;
     this.equal = o.equal !== false;
     this.view = { x0: -10, x1: 10, y0: -7, y1: 7 }; this.base = { ...this.view };
-    this.c = P.cssColors();
+    this.c = P.cssColors(); this.t0 = performance.now(); this.past = null;
     this.ptrs = new Map(); this.grab = null;
+    if (!this.mini && (o.pan || o.zoom)) { // 拖过、放大过以后，角上才出现
+      const b = this.back = document.createElement('button'); b.type = 'button'; b.className = 'icon-btn refit no-ink'; b.hidden = true;
+      b.title = '回到原来的视野'; b.setAttribute('aria-label', b.title); b.innerHTML = T.icon('fit'); b.onclick = () => this.reset(); host.append(b);
+    }
     this.ro = new ResizeObserver(() => this.resize()); this.ro.observe(host);
     this.mq = matchMedia('(prefers-color-scheme: dark)');
-    this.onScheme = () => { this.c = P.cssColors(); this.draw(); };
+    this.onScheme = () => { this.c = P.cssColors(); this.past = null; this.draw(); };
     this.mq.addEventListener('change', this.onScheme);
     this.onFonts = () => { this.tags.forEach((r) => { r.dirty = true; }); this.draw(); }; // 公式字体下好后尺寸会变
     if (document.fonts) document.fonts.addEventListener('loadingdone', this.onFonts);
@@ -102,16 +132,28 @@ class Stage {
     this.resize();
   }
   resize() {
-    const r = this.host.getBoundingClientRect();
+    const r = this.mini ? { width: this.host.clientWidth, height: this.host.clientHeight } : this.host.getBoundingClientRect(); // 缩略图是画好再整体缩小的，要量缩小以前的尺寸
+    if (this.w && !(r.width && r.height)) return; // 上课翻到别的页，暂时拿下来了
     this.w = Math.max(1, r.width); this.h = Math.max(1, r.height);
-    this.dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    this.dpr = this.mini || Math.min(window.devicePixelRatio || 1, 2.5);
     this.cv.width = Math.round(this.w * this.dpr); this.cv.height = Math.round(this.h * this.dpr);
     this.gw = Math.ceil(this.w / Q); this.gh = Math.ceil(this.h / Q); this.occ = new Uint8Array(this.gw * this.gh);
-    this.tags.forEach((r) => { r.x = null; r.dirty = true; });
+    this.tags.forEach((r) => { r.x = null; r.dirty = true; }); if (!this.o.zoom) this.past = null;
     this.fit(); this.o.onResize && this.o.onResize(this); this.drawNow();
   }
-  setView(x0, x1, y0, y1) { this.base = { x0, x1, y0, y1 }; this.view = { ...this.base }; this.fit(); this.draw(); }
-  reset() { this.view = { ...this.base }; this.fit(); this.draw(); }
+  /* soft：只是参数变了、想让画面装得下。正留着影子作对比的时候就不动，不然大小没法比 */
+  setView(x0, x1, y0, y1, soft) {
+    this.base = { x0, x1, y0, y1 }; if (soft && this.past) return this.draw();
+    this.past = null; this.reset();
+  }
+  reset() { this.view = { ...this.base }; if (this.back) this.back.hidden = true; this.fit(); this.draw(); }
+  shift(v) { this.view = v; if (this.back) this.back.hidden = false; this.fit(); this.draw(); this.o.onView && this.o.onView(); } // 手动平移、缩放
+  /* 留影：把现在这一帧淡淡地留在底下，再调参数就看得出前后的变化。平移、缩放时跟着走 */
+  snap(on) {
+    this.past = null;
+    if (on) { const cv = document.createElement('canvas'); cv.width = this.cv.width; cv.height = this.cv.height; cv.getContext('2d').drawImage(this.cv, 0, 0); this.past = { cv, ox: this.ox, oy: this.oy, sx: this.sx, sy: this.sy, k: this.dpr }; }
+    this.draw();
+  }
   fit() {
     const v = this.view; let sx = this.w / (v.x1 - v.x0), sy = this.h / (v.y1 - v.y0);
     if (this.equal) sx = sy = Math.min(sx, sy);
@@ -129,6 +171,7 @@ class Stage {
   drawNow() {
     const c = this.ctx; c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     c.clearRect(0, 0, this.w, this.h); c.lineCap = 'round'; c.lineJoin = 'round';
+    if (this.past) { const p = this.past, kx = this.sx / p.sx, ky = this.sy / p.sy; c.save(); c.globalAlpha = .32; c.translate(this.ox - p.ox * kx, this.oy - p.oy * ky); c.scale(kx / p.k, ky / p.k); c.drawImage(p.cv, 0, 0); c.restore(); }
     this.occ.fill(0); this.want.length = 0;
     this.o.draw && this.o.draw(c, this);
     this.layTags();
@@ -151,9 +194,9 @@ class Stage {
     for (let k = 0; k <= n; k++) { const i = Math.floor((s[0] + (s[2] - s[0]) * k / n) / Q) + this.gw * Math.floor((s[1] + (s[3] - s[1]) * k / n) / Q); if (this.occ[i] < v) this.occ[i] = v; }
   }
   markPath(pts, v = LINE) { for (let i = 1; i < pts.length; i++) this.markLine(...pts[i - 1], ...pts[i], v); }
-  load(x0, y0, x1, y1) { // 这块地方已经被占了多少
+  load(x0, y0, x1, y1, peak) { // 这块地方已经被占了多少；peak：只看压到的最重的那一格（有没有压到字）
     const W = this.gw, i0 = Math.max(0, Math.floor(x0 / Q)), i1 = Math.min(W - 1, Math.floor(x1 / Q)), j1 = Math.min(this.gh - 1, Math.floor(y1 / Q)); let n = 0;
-    for (let j = Math.max(0, Math.floor(y0 / Q)); j <= j1; j++) for (let i = i0; i <= i1; i++) n += this.occ[j * W + i];
+    for (let j = Math.max(0, Math.floor(y0 / Q)); j <= j1; j++) for (let i = i0; i <= i1; i++) n = peak ? Math.max(n, this.occ[j * W + i]) : n + this.occ[j * W + i];
     return n;
   }
 
@@ -189,6 +232,7 @@ class Stage {
       if (o.fn || o.path || o.ppx) cand.push(...this.along(o, hw, hh, pt || o.area ? 24 : 0));
       for (const p of cand) {
         const out = Math.max(0, bl - p.x + hw) + Math.max(0, p.x + hw - br) + Math.max(0, bt - p.y + hh) + Math.max(0, p.y + hh - bb);
+        if (o.opt && this.load(p.x - hw + 3, p.y - hh + 3, p.x + hw - 3, p.y + hh - 3, true) >= TEXT) continue; // 可有可无的字不压别的字和拖动点
         const on = this.load(p.x - hw + 3, p.y - hh + 3, p.x + hw - 3, p.y + hh - 3); // 边上有留白，往里收 3 px
         const cost = p.cost + (out ? 160 + out * 5 : 0) + on * 1.2 + (on > 6 ? (o.lead ? 36 : 24) : 0) - (p.id === r.slot ? 18 : 0); // 压到一点线也难看，所以另加 24
         if (cost < bc) { bc = cost; best = p; over = on > 12; }
@@ -287,13 +331,11 @@ class Stage {
         const now = this.pinchInfo(); const k = g.d / Math.max(10, now.d);
         const cx = g.v.x0 + (g.cx / this.w) * (g.v.x1 - g.v.x0), cy = g.v.y1 - (g.cy / this.h) * (g.v.y1 - g.v.y0);
         const dx = ((now.cx - g.cx) / this.sx), dy = ((now.cy - g.cy) / this.sy);
-        this.view = { x0: cx + (g.v.x0 - cx) * k - dx, x1: cx + (g.v.x1 - cx) * k - dx, y0: cy + (g.v.y0 - cy) * k + dy, y1: cy + (g.v.y1 - cy) * k + dy };
-        this.fit(); this.draw(); this.o.onView && this.o.onView();
+        this.shift({ x0: cx + (g.v.x0 - cx) * k - dx, x1: cx + (g.v.x1 - cx) * k - dx, y0: cy + (g.v.y0 - cy) * k + dy, y1: cy + (g.v.y1 - cy) * k + dy });
       } else if (g.handle) { this.o.move && this.o.move(g.handle, this.wx(p.x), this.wy(p.y), p); this.draw(); }
       else if (g.pan) {
-        const dx = (p.x - g.p0.x) / this.sx, dy = (p.y - g.p0.y) / this.sy;
-        this.view = { x0: g.v.x0 - dx, x1: g.v.x1 - dx, y0: g.v.y0 + dy, y1: g.v.y1 + dy };
-        this.fit(); this.draw(); this.o.onView && this.o.onView();
+        const dx = (p.x - g.p0.x) / this.sx, dy = (p.y - g.p0.y) / this.sy; if (!g.far && Math.hypot(p.x - g.p0.x, p.y - g.p0.y) < 4) return; g.far = true; // 只是点了一下，不算平移
+        this.shift({ x0: g.v.x0 - dx, x1: g.v.x1 - dx, y0: g.v.y0 + dy, y1: g.v.y1 + dy });
       }
     });
     const up = (e) => {
@@ -307,8 +349,7 @@ class Stage {
       if (!this.o.zoom) return; e.preventDefault();
       const p = pos(e); const k = Math.exp(e.deltaY * 0.0015);
       const cx = this.wx(p.x), cy = this.wy(p.y), v = this.view;
-      this.view = { x0: cx + (v.x0 - cx) * k, x1: cx + (v.x1 - cx) * k, y0: cy + (v.y0 - cy) * k, y1: cy + (v.y1 - cy) * k };
-      this.fit(); this.draw(); this.o.onView && this.o.onView();
+      this.shift({ x0: cx + (v.x0 - cx) * k, x1: cx + (v.x1 - cx) * k, y0: cy + (v.y0 - cy) * k, y1: cy + (v.y1 - cy) * k });
     }, { passive: false });
   }
   pinchInfo() {
@@ -379,7 +420,11 @@ class Stage {
   handle(x, y, color) { // 可拖动的点：外圈提示
     const c = this.ctx; c.save(); c.beginPath(); c.arc(this.X(x), this.Y(y), 13, 0, 7); c.fillStyle = color || this.c.red; c.globalAlpha = .14; c.fill();
     c.globalAlpha = 1; c.beginPath(); c.arc(this.X(x), this.Y(y), 6, 0, 7); c.fill(); c.lineWidth = 2; c.strokeStyle = this.c.bg; c.stroke(); c.restore();
-    this.mark(this.X(x) - 7, this.Y(y) - 7, this.X(x) + 7, this.Y(y) + 7, GRIP);
+    this.mark(this.X(x) - 7, this.Y(y) - 7, this.X(x) + 7, this.Y(y) + 7, GRIP); this.ping(this.X(x), this.Y(y), color);
+  }
+  ping(px, py, color) { // 刚打开时能拖的地方闪两下，看得出可以拖（像素坐标）
+    const t = (performance.now() - this.t0) / 900, q = t % 1; if (t > 2 || this.mini || calm.matches) return;
+    const c = this.ctx; c.save(); c.globalAlpha = .6 * (1 - q); c.strokeStyle = color || this.c.red; c.lineWidth = 2; c.beginPath(); c.arc(px, py, 9 + 20 * q, 0, 7); c.stroke(); c.restore(); this.draw();
   }
   text(s, x, y, o = {}) { P.textPx(this.ctx, s, this.X(x) + (o.dx || 0), this.Y(y) + (o.dy || 0), { ...o, c: this.c }); }
   circle(cx, cy, r, o = {}) { const c = this.ctx; c.save(); this.style(o); c.beginPath(); c.ellipse(this.X(cx), this.Y(cy), Math.abs(r * this.sx), Math.abs(r * this.sy), 0, 0, 7); if (o.fillArea) { c.globalAlpha = o.fillAlpha ?? .12; c.fill(); c.globalAlpha = 1; } c.stroke(); c.restore();
@@ -453,15 +498,31 @@ P.anglePx = (c, cx, cy, r, a0, a1, o = {}) => { c.save(); c.strokeStyle = o.colo
 /* ---------- 控件 ---------- */
 const mk = (parent, html, cls) => { const d = document.createElement('div'); if (cls) d.className = cls; d.innerHTML = html; parent.append(d); return d; };
 P.h = (parent, text) => { const h = document.createElement('h4'); h.textContent = text; parent.append(h); return h; };
+const nice = (v) => { const p = 10 ** Math.floor(Math.log10(v)), m = v / p; return (m < 1.5 ? 1 : m < 3.5 ? 2 : m < 7.5 ? 5 : 10) * p; };
+/* 滑块两头有 −、＋：点一下走一小格（nudge，默认是 step 或全程的约 1/50），按住不放就一直走。手指拖滑块很难停在想要的数上 */
 P.slider = (parent, o) => {
   const id = 'sl-' + T.uid();
-  const d = mk(parent, `<div class="lab"><label for="${id}"></label><b></b></div><input id="${id}" type="range">`, 'sl');
+  const d = mk(parent, `<div class="lab"><label for="${id}"></label><b></b></div><div class="rg"><button type="button" class="nb" data-s="-1" tabindex="-1" aria-label="减小">−</button><input id="${id}" type="range"><button type="button" class="nb" data-s="1" tabindex="-1" aria-label="增大">＋</button></div>`, 'sl');
   d.querySelector('label').textContent = o.label;
   const inp = d.querySelector('input'), out = d.querySelector('b');
   Object.assign(inp, { min: o.min, max: o.max, step: o.step || 'any' }); inp.value = o.value;
   let cur = +o.value;
   const show = () => { out.textContent = o.fmt ? o.fmt(cur) : P.fmt(cur) + (o.unit || ''); };
-  inp.addEventListener('input', () => { cur = +inp.value; show(); o.onInput && o.onInput(cur); });
+  const read = () => { cur = +inp.value; show(); o.onInput && o.onInput(cur); };
+  inp.addEventListener('input', read);
+  const step = (s) => {
+    const h = o.nudge || (o.step > 0 ? +o.step : nice((inp.max - inp.min) / 50)), v = +(Math.round((cur + s * h) / h) * h).toFixed(10);
+    const was = inp.value; inp.value = v; if (inp.value !== was) read();
+  };
+  let hold = 0, rep = 0, held = false;
+  const quit = () => { clearTimeout(hold); clearInterval(rep); hold = rep = 0; };
+  d.querySelectorAll('.nb').forEach((b) => {
+    const s = +b.dataset.s;
+    b.addEventListener('click', () => { if (held) held = false; else step(s); });
+    b.addEventListener('pointerdown', () => { quit(); held = false; hold = setTimeout(() => { held = true; step(s); rep = setInterval(() => (b.isConnected ? step(s) : quit()), 70); }, 380); });
+    for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(ev, quit);
+    b.addEventListener('contextmenu', (e) => e.preventDefault());
+  });
   show();
   return { el: d, get: () => cur, set: (v, fire) => { cur = +v; inp.value = v; show(); if (fire && o.onInput) o.onInput(cur); } };
 };
@@ -490,17 +551,25 @@ P.readout = (parent) => {
 };
 P.formula = (parent) => { const d = mk(parent, '', 'formula'); let last = ''; return { el: d, set: (tex) => { if (tex !== last) { last = tex; d.innerHTML = T.math(tex, true); } } }; };
 P.note = (parent, html, box) => mk(parent, html, 'note' + (box ? ' box' : ''));
+/* 播放类的按钮和时间滑块放在图下面的那一条上（演示页给的 ctrl._play）；没有这一条就还放在控件栏里 */
+P.bar = (ctrl) => ctrl._play || ctrl;
+/* 播放 / 暂停按钮：动画自己走完停下时，字也跟着变回来。before：每次开始前先做的事（例如走完了从头来） */
+P.toggle = (parent, loop, label, o = {}) => {
+  const b = P.btns(parent, [[`▶ ${label}`, () => { if (loop.running) loop.stop(); else { if (o.before) o.before(); loop.start(); } }, 'pri']]).btns[0];
+  loop.on = (run) => { b.innerHTML = run ? '❚❚ 暂停' : `▶ ${label}`; }; return b;
+};
 
-/* 动画循环：dt 以秒计，切到后台自动停 */
+/* 动画循环：dt 以秒计，切到后台自动停。缩略图里一律不动；演示页翻走时由 runDemo 记下的名单统一停住、回来再接着走 */
 P.loop = (fn) => {
   let raf = 0, last = 0;
   const L = {
-    running: false,
-    start() { if (L.running) return; L.running = true; last = performance.now(); raf = requestAnimationFrame(tick); },
-    stop() { L.running = false; cancelAnimationFrame(raf); },
+    running: false, quiet: !!(crew && crew.quiet),
+    start() { if (L.running || L.quiet) return; L.running = true; last = performance.now(); raf = requestAnimationFrame(tick); if (L.on) L.on(true); },
+    stop() { const was = L.running; L.running = false; cancelAnimationFrame(raf); if (was && L.on) L.on(false); },
     toggle() { L.running ? L.stop() : L.start(); return L.running; },
   };
   const tick = (now) => { if (!L.running) return; const dt = Math.min(0.05, (now - last) / 1000); last = now; if (fn(dt) === false) { L.stop(); return; } raf = requestAnimationFrame(tick); };
+  if (crew) crew.loops.push(L);
   return L;
 };
 })();

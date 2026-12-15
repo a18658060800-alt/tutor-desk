@@ -7,15 +7,13 @@ const S = T.store;
 const MARKS = [['r', '✓', '对'], ['h', '△', '半对'], ['w', '✗', '错']];
 const MCOL = { r: 'var(--teal)', h: 'var(--amber)', w: 'var(--red)' };
 const markSym = (k) => { const m = MARKS.find((x) => x[0] === k); return m ? `<b style="color:${MCOL[k]}">${m[1]}</b>` : ''; };
-const demoOf = (id) => T.DEMOS.find((d) => d.id === id);
-
 const buildPages = (L) => {
   const pages = [{ key: 'cover', kind: 'cover' }];
   for (const b of L.blocks || []) {
-    const qids = b.qids || [], hasBody = !!(b.body && b.body.trim());
-    if (b.type === 'demo' && b.demo && demoOf(b.demo)) {
+    const qids = b.qids || [], hasBody = !!(b.body && b.body.trim()), hit = b.type === 'demo' && b.demo && T.findDemo(T.demoRef(b), L.course);
+    if (hit) { // first：备课时选的情形；它的笔迹存在页的 key 下，换成别的情形另存一份
       if (hasBody) pages.push({ key: 'b:' + b.id, kind: 'text', b });
-      pages.push({ key: 'd:' + b.id, kind: 'demo', b });
+      pages.push({ key: 'd:' + b.id, kind: 'demo', b, hit, ref: T.demoRef(b) + '@' + (L.course || ''), first: hit.cs && hit.cs.id });
     } else if (hasBody || !qids.length) pages.push({ key: 'b:' + b.id, kind: 'text', b });
     qids.forEach((qid, i) => pages.push({ key: `q:${b.id}:${qid}`, kind: 'q', b, qid, i, n: qids.length }));
   }
@@ -26,7 +24,7 @@ const pageLabel = (p) => {
   if (p.kind === 'cover') return '封面';
   if (p.kind === 'end') return '下课 · 课后记录';
   const t = p.b.title || T.btName(p.b.type);
-  if (p.kind === 'demo') return `演示 · ${(demoOf(p.b.demo) || {}).title || t}`;
+  if (p.kind === 'demo') return `演示 · ${p.hit.title}${p.hit.cases.length > 1 && p.hit.cs ? ' · ' + p.hit.cs.name : ''}`;
   if (p.kind === 'q') return `${t} · 第 ${p.i + 1}/${p.n} 题`;
   return `${T.btName(p.b.type)} · ${t}`;
 };
@@ -47,6 +45,7 @@ T.views.class = {
           <div data-inkbar></div>
           <button class="btn sm" type="button" data-ans hidden></button>
           <button class="btn sm" type="button" data-ctrl hidden></button>
+          <button class="icon-btn" type="button" data-demo aria-label="临时打开一个演示" title="临时打开一个演示">${T.icon('play')}</button>
           <button class="icon-btn" type="button" data-list aria-label="目录" title="目录">${T.icon('list')}</button>
           ${fsOK ? `<button class="icon-btn" type="button" data-fs aria-label="全屏" title="全屏">${T.icon('fit')}</button>` : ''}
         </div>
@@ -63,9 +62,13 @@ T.views.class = {
     const ink = new T.Ink(wrap, {});
     const bar = T.inkBar(ink); T.$('[data-inkbar]', el).append(bar);
 
-    let pages = buildPages(L), cur = -1, pageEl = null, demo = null, ctrlHidden = false, ready = false, dead = false, endDraft = null;
+    let pages = buildPages(L), cur = -1, pageEl = null, demo = null, ctrlHidden = false, ready = false, dead = false, endDraft = null, toDemo = false;
     const shown = new Set(), sess = {};
+    const live = new Map(); // 演示页翻走时不拆：停住动画留着，翻回来还是刚才调好的样子
     let inkMem = {}, tm = { start: null, acc: 0, running: false };
+    const keyFor = (p, c) => (p.kind === 'demo' && c && c !== p.first ? p.key + '~' + c : p.key); // 笔迹存在哪个 key 下：演示页每种情形一份
+    const curKey = () => { const p = pages[cur]; return p ? keyFor(p, p.kind === 'demo' && demo && demo.hit && demo.hit.cs && demo.hit.cs.id) : ''; };
+    const hasInk = (p) => Object.keys(inkMem).some((k) => k === p.key || k.startsWith(p.key + '~'));
 
     /* ---------- 计时 ---------- */
     const elapsed = () => tm.acc + (tm.running && tm.start ? Date.now() - tm.start : 0);
@@ -88,7 +91,12 @@ T.views.class = {
     /* ---------- 笔迹：每页一份，存本机 ---------- */
     const saveInk = T.debounce(() => { if (ready) S.kvSet('ink:' + id, inkMem); }, 800);
     const keepInk = (key) => { if (ink.strokes.length) inkMem[key] = { strokes: ink.strokes }; else delete inkMem[key]; };
-    ink.on(() => { const p = pages[cur]; if (p && pageEl && ready) { keepInk(p.key); saveInk(); } });
+    ink.on(() => { const p = pages[cur]; if (p && pageEl && ready) { keepInk(curKey()); saveInk(); } });
+    const loadInk = (k) => ink.load(sess[k] || (inkMem[k] ? { strokes: inkMem[k].strokes } : null));
+    const caseInk = (key, from, to) => { // 演示页里换了情形：先收好原来那份笔迹，再拿出新情形的
+      const p = pages[cur]; if (!p || p.key !== key) return;
+      const k0 = keyFor(p, from); sess[k0] = ink.dump(); keepInk(k0); saveInk(); loadInk(keyFor(p, to)); chrome();
+    };
 
     /* ---------- 页面内容 ---------- */
     const kicker = (b, extra = '') => `<div class="kicker"><span class="btype ${b.type}">${T.btName(b.type)}</span>${extra}</div>`;
@@ -158,23 +166,28 @@ T.views.class = {
       i = T.clamp(i, 0, pages.length - 1);
       const prev = pages[cur], top = keepScroll && pageEl ? pageEl.scrollTop : 0;
       if (pageEl) {
-        if (prev) { sess[prev.key] = ink.dump(); keepInk(prev.key); saveInk(); }
-        if (demo) { demo.destroy(); demo = null; }
+        if (prev) { const k = curKey(); sess[k] = ink.dump(); keepInk(k); saveInk(); }
+        if (demo) { demo.pause(); demo = null; }
         pageEl.remove(); pageEl = null;
       }
-      cur = i; const p = pages[cur];
-      pageEl = makePage(p);
+      cur = i; const p = pages[cur], rec = p.kind === 'demo' && live.get(p.key);
+      pageEl = rec ? rec.el : makePage(p);
       wrap.insertBefore(pageEl, ink.cv);
-      if (p.kind === 'demo') demo = T.mountDemo(pageEl, p.b.demo, { ctrlHidden });
+      if (rec) { demo = rec.demo; demo.main.classList.toggle('ctrl-hidden', ctrlHidden); demo.resume(); }
+      else if (p.kind === 'demo') { const key = p.key; demo = T.mountDemo(pageEl, T.demoRef(p.b), { course: L.course, ctrlHidden, onCase: (a, b) => caseInk(key, a, b) }); live.set(key, { demo, el: pageEl, ref: p.ref }); }
       else { T.hydrateImgs(pageEl); if (top) pageEl.scrollTop = top; }
       ink.setScrollEl(p.kind === 'demo' ? null : pageEl);
-      ink.load(sess[p.key] || (inkMem[p.key] ? { strokes: inkMem[p.key].strokes } : null));
+      loadInk(curKey());
       chrome(); saveState();
     };
     const rebuild = () => {
       const old = pages[cur], oldIdx = cur;
-      if (old && pageEl) { sess[old.key] = ink.dump(); keepInk(old.key); }
+      if (old && pageEl) { const k = curKey(); sess[k] = ink.dump(); keepInk(k); }
       pages = buildPages(L);
+      for (const [k, r] of live) { // 课改了：演示换了或删了的拆掉，没变的留着
+        const p = pages.find((x) => x.key === k);
+        if (!p || p.ref !== r.ref) { if (r.demo === demo) demo = null; r.demo.destroy(); live.delete(k); }
+      }
       const i = old ? pages.findIndex((p) => p.key === old.key) : -1;
       cur = -1;
       show(i >= 0 ? i : Math.min(Math.max(oldIdx, 0), pages.length - 1), { keepScroll: i >= 0 });
@@ -229,7 +242,7 @@ T.views.class = {
       const res = L.results || {};
       const m = T.modal({
         title: '目录',
-        body: `<div>${pages.map((p, i) => `<div class="item click" data-i="${i}" style="${i === cur ? 'font-weight:650' : ''}"><span class="num faint" style="width:2em">${i + 1}</span><span class="grow">${T.esc(pageLabel(p))}</span>${p.kind === 'q' ? markSym(res[p.qid]) : ''}${inkMem[p.key] ? `<span class="faint" title="这一页有笔迹">${T.icon('pen', 16)}</span>` : ''}</div>`).join('')}</div>`,
+        body: `<div>${pages.map((p, i) => `<div class="item click" data-i="${i}" style="${i === cur ? 'font-weight:650' : ''}"><span class="num faint" style="width:2em">${i + 1}</span><span class="grow">${T.esc(pageLabel(p))}</span>${p.kind === 'q' ? markSym(res[p.qid]) : ''}${hasInk(p) ? `<span class="faint" title="这一页有笔迹">${T.icon('pen', 16)}</span>` : ''}</div>`).join('')}</div>`,
         foot: [{ label: '计时归零', onClick: () => { tm = { start: Date.now(), acc: 0, running: true }; tick(); saveState(); T.toast('重新开始计时'); } }, { label: '关闭', cls: 'pri' }],
       });
       m.body.addEventListener('click', (e) => { const b = e.target.closest('[data-i]'); if (b) { m.close(); show(+b.dataset.i); } });
@@ -248,6 +261,7 @@ T.views.class = {
       else if (t.closest('[data-fs]')) toggleFs();
       else if (t.closest('[data-finish]')) finish();
       else if (t.closest('[data-ctrl]')) { ctrlHidden = !ctrlHidden; if (demo) demo.main.classList.toggle('ctrl-hidden', ctrlHidden); chrome(); }
+      else if (t.closest('[data-demo]')) T.pickDemo({ course: L.course, title: '临时打开一个演示（看完点左上角返回这节课）', onPick: (r) => { toDemo = true; T.go('d-' + r); } });
     });
     el.addEventListener('input', (e) => { if (e.target.dataset.f && pages[cur] && pages[cur].kind === 'end') { endDraft = readEnd(); saveEnd(); } });
     // 手指左右滑翻页（演示页除外：那里手指要拖图形）
@@ -308,12 +322,13 @@ T.views.class = {
       if (wake) { wake.release().catch(() => {}); wake = null; }
       if (endDraft) saveEnd.flush();
       if (ready) {
-        const p = pages[cur]; if (p && pageEl) keepInk(p.key);
+        const p = pages[cur]; if (p && pageEl) keepInk(curKey());
         saveInk.flush();
-        if (L.status !== 'done' && elapsed() < 3 * 60e3) tm = { start: null, acc: 0, running: false }; // 只是打开看了看，不算上课
+        if (L.status !== 'done' && !toDemo && elapsed() < 3 * 60e3) tm = { start: null, acc: 0, running: false }; // 只是打开看了看，不算上课；临时去看演示的不算
         saveState.flush();
       }
-      if (demo) demo.destroy();
+      for (const r of live.values()) r.demo.destroy();
+      live.clear();
       bar.destroy(); ink.destroy(); off();
       if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     };

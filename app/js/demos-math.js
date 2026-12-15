@@ -75,10 +75,13 @@ function piText(v) { // 纯文字：2π/3
 
 /* ============ 1 二次函数 ============ */
 T.demo({
-  id: 'quad', course: 'mj', title: '二次函数图像', kps: ['mj.quad', 'mj.quadx', 'mj.quadeq'], formula: 'y=ax^2+bx+c',
+  id: 'quad', course: 'mj', title: '二次函数图像', kps: ['mj.quad', 'mj.quadx', 'mj.quadeq', 'mh.quadineq'], formula: 'y=ax^2+bx+c',
   desc: '拖动顶点或调参数：开口、对称轴、顶点、与坐标轴交点、判别式、增减性同步变化。',
-  mount(host, ctrl) {
-    let a = 1, h = 1, k = -4, mode = 'g', showAxis = true, showRoots = true, showPos = false, showMono = false;
+  also: { mh: { title: '二次函数与一元二次不等式', formula: 'ax^2+bx+c>0', desc: '抛物线在 x 轴上方的部分对应不等式的解集；Δ 的正负决定解集的样子。' } },
+  cases: [['two', '两个交点', {}], ['one', '一个交点', { k: 0 }], ['none', '没有交点', { k: 2 }], ['down', '开口向下', { a: -1, k: 4 }], ['vertex', '顶点式', { mode: 'v', h: 2, k: 1, showRoots: false }], ['mono', '增减性', { showMono: true, showRoots: false }],
+    ['gt', 'y＞0 的解集', { showPos: true }, 'mh'], ['gtdown', '开口向下', { a: -1, k: 4, showPos: true }, 'mh'], ['touch', 'Δ＝0', { k: 0, showPos: true }, 'mh'], ['all', 'Δ＜0 恒成立', { k: 2, showPos: true }, 'mh']],
+  mount(host, ctrl, init = {}) {
+    let { a = 1, h = 1, k = -4, mode = 'g', showAxis = true, showRoots = true, showPos = false, showMono = false } = init;
     let b = -2 * a * h, c = a * h * h + k;
     const f = (x) => a * x * x + b * x + c;
     const fromGeneral = () => { h = -b / (2 * a); k = f(h); };
@@ -124,7 +127,10 @@ T.demo({
           s.tag('ml', `$x<${ax}$ 时，${say(!up)}`, { fn: f, to: h, prefer: .5, side: up ? -1 : 1, color: K.amber, size: 15 });
           s.tag('mr', `$x>${ax}$ 时，${say(up)}`, { fn: f, from: h, prefer: .5, side: up ? -1 : 1, color: K.amber, size: 15 });
         }
-        if (showPos) s.tag('pos', small(posText(rs, rt)), { path: up && rs.length === 2 ? [[rs[1], 0], [s.xmax, 0]] : !up && rs.length === 2 ? [[rs[0], 0], [rs[1], 0]] : [[s.xmin, 0], [s.xmax, 0]], prefer: .5, color: K.red, size: 16 });
+        if (showPos) { // 解集写在 x 轴旁边：最好在描红的那段上，挤的话沿 x 轴挪到空的地方
+          const m = rs.length === 2 ? (up ? (rs[1] + s.xmax) / 2 : (rs[0] + rs[1]) / 2) : (s.xmin + s.xmax) / 2;
+          s.tag('pos', small(posText(rs, rt)), { path: [[s.xmin, 0], [s.xmax, 0]], prefer: T.clamp((m - s.xmin) / (s.xmax - s.xmin), 0, 1), color: K.red, size: 16 });
+        }
         s.tag('y', `$y${mode === 'v' ? vertexTex() : '=' + general()}$`, { fn: f, prefer: .84, size: 21 });
         const narrow = Math.sqrt(Math.max(0, ((up ? s.ymax : s.ymin) - k) / a)) * s.sx < 130 && Math.abs((up ? s.h : 0) - s.Y(k)) > 70; // 开口太窄，两支中间写不下，就写到顶点另一头
         if (showAxis) s.tag('ax', `对称轴 $x${is(h)}$`, { path: [[h, s.ymin], [h, s.ymax]], prefer: up !== narrow ? .94 : .06, side: -1, color: K.blue, size: 15 });
@@ -133,10 +139,10 @@ T.demo({
     st.setView(-8, 8, -6, 8);
     P.seg(ctrl, { label: '调参方式', options: [['g', '一般式 a,b,c'], ['v', '顶点式 a,h,k']], value: mode, onChange: (v) => { mode = v; gBox.hidden = v !== 'g'; vBox.hidden = v !== 'v'; st.draw(); } });
     const sa = P.slider(ctrl, { label: 'a（开口方向与大小）', min: -3, max: 3, step: 0.1, value: a, onInput: (v) => { if (Math.abs(v) < 0.05) { v = a > 0 ? -0.1 : 0.1; sa.set(v); } a = v; mode === 'g' ? fromGeneral() : fromVertex(); sync(); } });
-    const gBox = document.createElement('div'); gBox.className = 'stack'; ctrl.append(gBox);
+    const gBox = document.createElement('div'); gBox.className = 'stack'; gBox.hidden = mode !== 'g'; ctrl.append(gBox);
     const sb = P.slider(gBox, { label: 'b', min: -8, max: 8, step: 0.1, value: b, onInput: (v) => { b = v; fromGeneral(); sync(); } });
     const sc = P.slider(gBox, { label: 'c', min: -8, max: 8, step: 0.1, value: c, onInput: (v) => { c = v; fromGeneral(); sync(); } });
-    const vBox = document.createElement('div'); vBox.className = 'stack'; vBox.hidden = true; ctrl.append(vBox);
+    const vBox = document.createElement('div'); vBox.className = 'stack'; vBox.hidden = mode !== 'v'; ctrl.append(vBox);
     const sh = P.slider(vBox, { label: 'h（左右平移）', min: -6, max: 6, step: 0.5, value: h, onInput: (v) => { h = v; fromVertex(); sync(); } });
     const sk = P.slider(vBox, { label: 'k（上下平移）', min: -6, max: 6, step: 0.5, value: k, onInput: (v) => { k = v; fromVertex(); sync(); } });
     const fm = P.formula(ctrl);
@@ -146,8 +152,7 @@ T.demo({
     P.check(ctrl, { label: '与 x 轴交点', value: showRoots, onChange: (v) => { showRoots = v; st.draw(); } });
     P.check(ctrl, { label: '标出 y > 0 的部分（对应不等式解集）', value: showPos, onChange: (v) => { showPos = v; st.draw(); } });
     P.check(ctrl, { label: '标出增减性', value: showMono, onChange: (v) => { showMono = v; st.draw(); } });
-    P.btns(ctrl, [['复位视图', () => st.reset()], ['y = x² − 2x − 3', () => { a = 1; b = -2; c = -3; fromGeneral(); sa.set(a); sync(); }]]);
-    P.note(ctrl, '拖动红色顶点＝平移抛物线（a 不变）。单指拖动画面，双指缩放。', true);
+    P.note(ctrl, '拖动红色顶点＝平移抛物线（a 不变）。单指拖动画面，双指缩放；右上角的按钮回到原来的视野。', true);
     function sync() {
       sb.set(r2(b)); sc.set(r2(c)); sh.set(r2(h)); sk.set(r2(k));
       const rs = roots(); const D = b * b - 4 * a * c;
@@ -171,8 +176,9 @@ T.demo({
 T.demo({
   id: 'move', course: 'mj', title: '动点问题：面积随时间变化', kps: ['mj.move', 'mj.lin', 'mj.fapp'], formula: 'S=f(t)',
   desc: '点 P 沿矩形 A→B→C→D 运动，左边看图形、右边同步画出 S–t 图像，并写出分段函数。',
-  mount(host, ctrl) {
-    let AB = 4, BC = 6, t = 2, base = 'AD';
+  cases: [['apd', '求 △APD', {}], ['abp', '求 △ABP', { base: 'AB', t: 7 }], ['bcp', '求 △BCP', { base: 'BC' }], ['cdp', '求 △CDP', { base: 'CD', t: 3 }], ['sq', '正方形', { BC: 4 }]],
+  mount(host, ctrl, init = {}) {
+    let { AB = 4, BC = 6, t = 2, base = 'AD' } = init;
     const pts = () => ({ A: [0, AB], B: [0, 0], C: [BC, 0], D: [BC, AB] });
     const total = () => AB + BC + AB;
     const segs = ['AB', 'BC', 'CD'];
@@ -265,19 +271,20 @@ T.demo({
           let best = 1e9, bt = t; for (let i = 0; i <= 400; i++) { const tt = total() * i / 400; const q = posAt(tt); const d = Math.hypot(L.gx(q.x) - p.x, L.gy(q.y) - p.y); if (d < best) { best = d; bt = tt; } }
           t = bt;
         }
-        t = r2(t); loop.stop(); playBtn.innerHTML = '▶ 播放'; upd();
+        t = r2(t); loop.stop(); upd();
       },
     });
     let rest = 0; // t 一格一格地走，每格 0.01 秒：停在哪里，图上写的数都是准的
-    const loop = P.loop((dt) => { const n = Math.floor((rest + dt) * 100); rest += dt - n / 100; t = r2(t + n / 100); if (t >= total()) { t = total(); upd(); playBtn.innerHTML = '▶ 播放'; return false; } upd(); });
+    const loop = P.loop((dt) => { const n = Math.floor((rest + dt) * 100); rest += dt - n / 100; t = r2(t + n / 100); if (t >= total()) { t = total(); upd(); return false; } upd(); });
     const sAB = P.slider(ctrl, { label: 'AB 长', min: 2, max: 8, step: 1, value: AB, onInput: (v) => { AB = v; t = Math.min(t, total()); sT.el.querySelector('input').max = total(); upd(); } });
     P.slider(ctrl, { label: 'BC 长', min: 2, max: 10, step: 1, value: BC, onInput: (v) => { BC = v; t = Math.min(t, total()); sT.el.querySelector('input').max = total(); upd(); } });
     P.seg(ctrl, { label: '求哪个三角形的面积 S', options: [['AD', '△APD'], ['AB', '△ABP'], ['BC', '△BCP'], ['CD', '△CDP']], value: base, onChange: (v) => { base = v; upd(); } });
-    const sT = P.slider(ctrl, { label: '时间 t（速度 1 单位/秒）', min: 0, max: total(), step: 0.01, value: t, fmt: (v) => nf(v) + ' 秒', onInput: (v) => { t = v; loop.stop(); playBtn.innerHTML = '▶ 播放'; upd(); } });
-    const bs = P.btns(ctrl, [['▶ 播放', () => { if (t >= total()) t = 0; playBtn.innerHTML = loop.toggle() ? '❚❚ 暂停' : '▶ 播放'; }, 'pri'], ['回到起点', () => { t = 0; loop.stop(); playBtn.innerHTML = '▶ 播放'; upd(); }]]);
-    const playBtn = bs.btns[0];
+    const bar = P.bar(ctrl);
+    P.toggle(bar, loop, '播放', { before: () => { if (t >= total()) t = 0; } });
+    P.btns(bar, [['⟲ 从头', () => { t = 0; loop.stop(); upd(); }]]);
+    const sT = P.slider(bar, { label: '时间 t', min: 0, max: total(), step: 0.01, nudge: 0.1, value: t, fmt: (v) => nf(v) + ' 秒', onInput: (v) => { t = v; loop.stop(); upd(); } });
     const fm = P.formula(ctrl); const ro = P.readout(ctrl);
-    P.note(ctrl, '拖动点 P 或在右边图像上拖动，可以停在任意时刻讲解。', true);
+    P.note(ctrl, '点 P 每秒走 1 个单位。拖动点 P 或在图像上拖动，可以停在任意时刻讲解。', true);
     void sAB;
     function upd() {
       sT.set(t);
@@ -296,10 +303,17 @@ T.demo({
 T.demo({
   id: 'transform', course: 'mj', title: '旋转、轴对称与平移', kps: ['mj.rot', 'mj.sym', 'mj.trans', 'mj.cong'], formula: "\\triangle ABC\\cong\\triangle A'B'C'",
   desc: '拖动三角形顶点、旋转中心、对称轴或平移向量，看对应点、对应线段和不变量。',
-  mount(host, ctrl) {
-    let mode = 'rot', ang = 90, showAll = false, showXY = true;
-    const tri = [[-5, 1], [-2, 1], [-4, 4]];
-    const O = [1, -1], M = [-1, -5], N = [3, 5], A0 = [-6, -4], B0 = [-2, -3];
+  cases: [['rot90', '旋转 90°', {}], ['center', '关于原点对称', { ang: 180, O: [0, 0] }], ['mirror', '轴对称', { mode: 'ref' }], ['yaxis', '关于 y 轴', { mode: 'ref', M: [0, -5], N: [0, 5] }], ['xaxis', '关于 x 轴', { mode: 'ref', M: [-7, 0], N: [7, 0] }], ['shift', '平移', { mode: 'tr' }]],
+  mount(host, ctrl, init = {}) {
+    let { mode = 'rot', ang = 90, showAll = false, showXY = true } = init;
+    const { tri = [[-5, 1], [-2, 1], [-4, 4]], O = [1, -1], M = [-1, -5], N = [3, 5], A0 = [-6, -4], B0 = [-2, -3] } = init;
+    const rule = () => { // 绕原点转 90°、180°，关于坐标轴、y=±x 对称，平移：坐标怎么变
+      if (mode === 'rot') return !O[0] && !O[1] && { 90: '(-y,x)', '-90': '(y,-x)', 180: '(-x,-y)', '-180': '(-x,-y)' }[ang];
+      const dx = (mode === 'ref' ? N[0] - M[0] : B0[0] - A0[0]), dy = (mode === 'ref' ? N[1] - M[1] : B0[1] - A0[1]);
+      if (mode === 'tr') { const sh = (v, d) => v + (d ? (d > 0 ? '+' : '-') + tn(Math.abs(d)) : ''); return (dx || dy) && `(${sh('x', dx)},${sh('y', dy)})`; }
+      if ((!dx && !dy) || Math.abs(M[0] * N[1] - M[1] * N[0]) > 1e-9) return ''; // 对称轴不过原点
+      return !dx ? '(-x,y)' : !dy ? '(x,-y)' : dx === dy ? '(y,x)' : dx === -dy ? '(-y,-x)' : '';
+    };
     const rot = ([x, y], th) => { const cs = Math.cos(th * D2R), sn = Math.sin(th * D2R); return [O[0] + (x - O[0]) * cs - (y - O[1]) * sn, O[1] + (x - O[0]) * sn + (y - O[1]) * cs]; };
     const refl = ([x, y]) => { const dx = N[0] - M[0], dy = N[1] - M[1], L = dx * dx + dy * dy || 1; const t = ((x - M[0]) * dx + (y - M[1]) * dy) / L; const fx = M[0] + t * dx, fy = M[1] + t * dy; return [2 * fx - x, 2 * fy - y, fx, fy]; };
     const img = (p, th = ang) => (mode === 'rot' ? rot(p, th) : mode === 'ref' ? refl(p) : [p[0] + B0[0] - A0[0], p[1] + B0[1] - A0[1]]);
@@ -364,15 +378,16 @@ T.demo({
         const names3 = (ps, mark, col, key) => { const cx = (ps[0][0] + ps[1][0] + ps[2][0]) / 3, cy = (ps[0][1] + ps[1][1] + ps[2][1]) / 3; ps.forEach((p, i) => s.tag(key + i, `$${names[i]}${mark}${showXY ? xy(p) : ''}$`, { at: p, dir: Math.atan2(p[1] - cy, p[0] - cx) / D2R, gap: 10, color: col, keep: `$${names[i]}${mark}$` })); };
         tri.forEach((p) => s.handle(p[0], p[1], s.c.ink)); im.forEach((p) => s.dot(p[0], p[1], { r: 3.5, color: s.c.red }));
         names3(tri, '', s.c.ink, 'v'); names3(im, "'", s.c.red, 'w');
+        const ru = rule(); if (ru) s.tag('rule', `坐标的变化：$(x,y)\\to${ru}$`, { px: [s.w / 2, s.h - 24], center: true, color: s.c.ink2, size: 16 });
       },
     });
     st.setView(-9, 9, -8.2, 5.8);
-    const loop = P.loop((dt) => { animT += dt * 60; if (animT >= target) { ang = target; sA.set(ang); upd(); return false; } ang = Math.round(animT); sA.set(ang); upd(); });
+    const loop = P.loop((dt) => { animT += dt * 60 * Math.sign(target); if (Math.abs(animT) >= Math.abs(target)) { ang = target; sA.set(ang); upd(); return false; } ang = Math.round(animT); sA.set(ang); upd(); });
     let animT = 0, target = 90;
-    P.seg(ctrl, { label: '变换方式', options: [['rot', '旋转'], ['ref', '轴对称'], ['tr', '平移']], value: mode, onChange: (v) => { mode = v; rotBox.hidden = v !== 'rot'; upd(); } });
-    const rotBox = document.createElement('div'); rotBox.className = 'stack'; ctrl.append(rotBox);
+    P.seg(ctrl, { label: '变换方式', options: [['rot', '旋转'], ['ref', '轴对称'], ['tr', '平移']], value: mode, onChange: (v) => { mode = v; rotBox.hidden = v !== 'rot'; loop.stop(); upd(); } });
+    const rotBox = document.createElement('div'); rotBox.className = 'line'; rotBox.hidden = mode !== 'rot'; P.bar(ctrl).append(rotBox);
+    P.btns(rotBox, [['▶ 从 0° 转过去', () => { if (!loop.running) target = ang || 90; animT = 0; ang = 0; loop.start(); }, 'pri']]); // 转的途中再点：从头再转一遍
     const sA = P.slider(rotBox, { label: '旋转角（逆时针为正）', min: -180, max: 180, step: 5, value: ang, fmt: (v) => v + '°', onInput: (v) => { ang = v; loop.stop(); upd(); } });
-    P.btns(rotBox, [['▶ 从 0° 转过去', () => { target = ang || 90; animT = 0; ang = 0; loop.start(); }, 'pri']]);
     P.check(ctrl, { label: '画出全部三组对应点连线', value: showAll, onChange: (v) => { showAll = v; st.draw(); } });
     P.check(ctrl, { label: '标出坐标', value: showXY, onChange: (v) => { showXY = v; st.draw(); } });
     const ro = P.readout(ctrl);
@@ -393,13 +408,14 @@ T.demo({
 T.demo({
   id: 'inscribed', course: 'mj', title: '圆周角与圆心角', kps: ['mj.circ', 'mj.tan'], formula: '\\angle ACB=\\tfrac12\\angle AOB',
   desc: '拖动圆上的点：同弧所对的圆周角相等，都等于圆心角的一半；直径所对的圆周角是直角。',
-  mount(host, ctrl) {
-    const R = 4; let tA = 205, tB = 335, tC = 95, tD = 50, showD = false, showTan = false;
+  cases: [['half', '圆心角的一半', {}], ['same', '同弧所对相等', { showD: true }], ['diam', '直径所对是直角', { tA: 180, tB: 360, tC: 70 }], ['cyclic', '圆内接四边形', { showD: true, tD: 270 }], ['tan', '切线', { showTan: true }]],
+  mount(host, ctrl, init = {}) {
+    const R = 4; let { tA = 205, tB = 335, tC = 95, tD = 50, showD = false, showTan = false } = init, sw = null;
     const pt = (t) => [R * Math.cos(t * D2R), R * Math.sin(t * D2R)];
     const angAt = (V, P1, P2) => { const a = Math.atan2(P1[1] - V[1], P1[0] - V[0]), b = Math.atan2(P2[1] - V[1], P2[0] - V[0]); let d = Math.abs(a - b) * 180 / Math.PI; if (d > 180) d = 360 - d; return d; };
     const onArc = (t0, t1, t) => { const n = (x) => ((x % 360) + 360) % 360; const span = n(t1 - t0); return n(t - t0) < span; };
     const st = new P.Stage(host, {
-      zoom: true,
+      zoom: true, onGrab: () => loop.stop(),
       hit: (px, py, r) => { const list = [['A', tA], ['B', tB], ['C', tC]]; if (showD) list.push(['D', tD]); for (const [n, t] of list) { const p = pt(t); if (Math.hypot(st.X(p[0]) - px, st.Y(p[1]) - py) < r) return n; } return null; },
       move: (n, x, y) => { const t = Math.round(Math.atan2(y, x) / D2R); if (n === 'A') tA = t; if (n === 'B') tB = t; if (n === 'C') tC = t; if (n === 'D') tD = t; upd(); },
       draw: (c, s) => {
@@ -428,6 +444,7 @@ T.demo({
         };
         drawInscribed(C, s.c.ink, 'angC');
         if (showD) drawInscribed(D, s.c.teal, 'angD');
+        if (showD && cOnAB !== onArc(tA, tB, tD)) s.tag('opp', `$\\angle ACB+\\angle ADB=180^\\circ$（圆内接四边形对角互补）`, { px: [s.w / 2, s.h - 24], center: true, color: s.c.teal, size: 16 });
         if (showTan) {
           const ux = -Math.sin(tA * D2R), uy = Math.cos(tA * D2R);
           s.seg(A[0] - ux * 6, A[1] - uy * 6, A[0] + ux * 6, A[1] + uy * 6, { color: s.c.amber, width: 2 });
@@ -443,7 +460,13 @@ T.demo({
     st.setView(-6.5, 6.5, -5.5, 5.5);
     P.check(ctrl, { label: '再取一个圆周角 ∠ADB', value: showD, onChange: (v) => { showD = v; upd(); } });
     P.check(ctrl, { label: '画出过 A 的切线', value: showTan, onChange: (v) => { showTan = v; upd(); } });
-    P.btns(ctrl, [['让 AB 成为直径', () => { tB = tA + 180; upd(); }]]);
+    P.btns(ctrl, [['让 AB 成为直径', () => { tB = tA + 180; loop.stop(); upd(); }]]);
+    const n360 = (x) => ((x % 360) + 360) % 360;
+    const loop = P.loop((dt) => { // C 在自己那段弧上来回走，圆周角一直不变
+      sw.u += sw.dir * dt * .22; if (sw.u > 1 || sw.u < 0) { sw.dir = -sw.dir; sw.u = T.clamp(sw.u, 0, 1); }
+      tC = sw.a0 + sw.span * (.08 + .84 * sw.u); upd();
+    });
+    P.toggle(P.bar(ctrl), loop, 'C 沿弧移动', { before: () => { const inAB = onArc(tA, tB, tC), a0 = inAB ? tA : tB, span = n360(inAB ? tB - tA : tA - tB); sw = { a0, span, u: T.clamp((n360(tC - a0) / span - .08) / .84, 0, 1), dir: 1 }; } });
     const fm = P.formula(ctrl); const ro = P.readout(ctrl);
     P.note(ctrl, '红色弧是 ∠ACB 所对的弧（不含 C）。把 C 拖到另一侧，所对的弧就换成另一段。切线垂直于过切点的半径。', true);
     function upd() {
@@ -454,7 +477,7 @@ T.demo({
       st.draw();
     }
     upd();
-    return () => st.destroy();
+    return () => { loop.stop(); st.destroy(); };
   },
 });
 
@@ -599,15 +622,22 @@ T.parseExpr = parseExpr;
 T.demo({
   id: 'graph', course: 'mh', title: '函数图像实验室', kps: ['mh.func', 'mh.exp', 'mh.log', 'mh.deriv', 'mh.zero', 'mj.lin', 'mj.inv'], formula: 'y=f(x)',
   desc: '输入最多三个函数，含参数自动出滑块；可看切线斜率、零点、极值和交点。',
-  mount(host, ctrl) {
-    const F = [{ src: 'a^x', col: 'ink' }, { src: 'log(a,x)', col: 'red' }, { src: 'x', col: 'blue' }];
-    const params = { a: 2 }; let tanX = 1, showTan = false, showPts = true, memo = { key: '', pts: [] };
+  also: { mj: { title: '一次函数与反比例函数', formula: 'y=kx+b,\\ y=\\tfrac kx', desc: '调 k、b 看直线和双曲线怎么变；交点、与坐标轴的交点直接标出来。' } },
+  cases: [['explog', '指数与对数', {}], ['pow', '幂函数', { f: ['x^a', 'x^2', 'x^3'], p: { a: 0.5 } }], ['hook', '对勾函数', { f: ['x+a/x'], p: { a: 1 }, view: [-6, 6, -6, 6] }], ['cubic', '三次函数', { f: ['x^3-3x+a'], p: { a: 0 } }],
+    ['tan', '切线斜率＝导数', { f: ['x^2'], showTan: true, tanX: 1, view: [-4, 4, -2, 6] }], ['exax', 'eˣ − ax', { f: ['e^x-a*x'], p: { a: 2 } }], ['lnax', 'ln x − ax', { f: ['ln(x)-a*x'], p: { a: 1 }, view: [-2, 8, -6, 3] }], ['xex', 'x·eˣ', { f: ['x*e^x'], view: [-6, 3, -2, 4] }],
+    ['lin', '一次函数', { yc: true, f: ['k*x+b'], p: { k: 2, b: -2 } }, 'mj'], ['inv', '反比例函数', { f: ['k/x'], p: { k: 4 }, rect: true, tanX: 2, view: [-6, 6, -5, 5] }, 'mj'],
+    ['mix', '一次与反比例', { f: ['m/x', 'k*x+b'], p: { m: 4, k: 1, b: 3 }, view: [-7, 5, -4, 6] }, 'mj'], ['sys', '两条直线的交点', { f: ['k*x+b', '-x+3'], p: { k: 1, b: 1 } }, 'mj']],
+  mount(host, ctrl, init = {}) {
+    const jr = init.cid === 'mj'; // 初中：叫 y、y₁，不出现导数
+    const F = (init.f || ['a^x', 'log(a,x)', 'x']).concat('', '').slice(0, 3).map((src, i) => ({ src, col: ['ink', 'red', 'blue'][i] }));
+    const params = { a: 2, ...init.p }; let { tanX = 1, showTan = false, showPts = true, yc = false, rect = false } = init, memo = { key: '', pts: [] };
     const fns = () => F.filter((f) => f.fn);
     const ev = (f, x) => { try { return f.fn({ ...params, x }); } catch { return NaN; } };
     const der = (f, x) => (ev(f, x + 1e-5) - ev(f, x - 1e-5)) / 2e-5;
+    const name = (i) => (jr ? (fns().length > 1 ? `y_${i + 1}` : 'y') : `${'fgh'[i]}(x)`);
     const st = new P.Stage(host, {
-      zoom: true, pan: true,
-      hit: (px, py, r) => { if (!showTan || !F[0].fn) return null; const y = ev(F[0], tanX); return isFinite(y) && Math.hypot(st.X(tanX) - px, st.Y(y) - py) < r ? 'tan' : null; },
+      zoom: true, pan: true, onGrab: () => tl.stop(),
+      hit: (px, py, r) => { if (!(showTan || rect) || !F[0].fn) return null; const y = ev(F[0], tanX); return isFinite(y) && Math.hypot(st.X(tanX) - px, st.Y(y) - py) < r ? 'tan' : null; },
       move: (_, x) => { tanX = r2(x); upd(); },
       onView: () => upd(true),
       draw: (c, s) => {
@@ -623,14 +653,22 @@ T.demo({
             s.tag('tl', `切线 $y${P.exact(k) && P.exact(y0 - k * tanX) ? '=' : '\\approx '}${tx([[k, 'x'], [y0 - k * tanX, '']])}$`, { fn: line, prefer: .15, color: s.c.amber });
           }
         }
+        if (rect && F[0].fn) { // 反比例函数：图像上的点向两条坐标轴作垂线，围成的矩形面积总是 |k|
+          const y0 = ev(F[0], tanX);
+          if (isFinite(y0)) {
+            s.path([[0, 0], [tanX, 0], [tanX, y0], [0, y0], [0, 0]], { color: s.c.teal, width: 1.6, fillArea: true, fillAlpha: .1 }); s.handle(tanX, y0, s.c.teal);
+            s.tag('rq', pt(tanX, y0, nice), { at: [tanX, y0], dir: Math.atan2(y0, tanX) / D2R, gap: 12, color: s.c.teal, size: 15 });
+            s.tag('rc', `$S_{\\text{矩形}}=|x|\\cdot|y|${val(Math.abs(tanX * y0))}$`, { px: [s.X(tanX / 2), s.Y(y0 / 2)], center: true, color: s.c.teal, size: 16 });
+          }
+        }
         // 每条曲线旁边写表达式（参数已代入）；点太挤时，放不下的坐标不写
         pts.slice(0, 36).forEach((p) => s.tag('p' + p.id, pt(p.x, p.y, nice), { at: [p.x, p.y], dir: p.dir, color: s.c[p.col], size: 14, opt: true, lead: true }));
-        F.forEach((f, i) => { if (f.fn) s.tag('f' + i, `$${'fgh'[i]}(x)=${f.tex(params)}$`, { fn: (x) => ev(f, x), prefer: [.88, .86, .16][i], color: s.c[f.col], size: 19, keep: `$${'fgh'[i]}(x)$` }); });
+        F.forEach((f, i) => { if (f.fn) s.tag('f' + i, `$${name(i)}=${f.tex(params)}$`, { fn: (x) => ev(f, x), prefer: [.88, .86, .16][i], color: s.c[f.col], size: 19, keep: `$${name(i)}$` }); });
       },
     });
-    st.setView(-6, 6, -4, 6);
+    st.setView(...(init.view || [-6, 6, -4, 6]));
     function special(s) { // 先交点（每两个函数之间都找），再零点、极值点；挤在同一处的只标一个。式子、参数、视野都没变就用上次的结果
-      const key = JSON.stringify([F.map((f) => (f.fn ? f.src : '')), params, s.xmin, s.xmax, s.ymin, s.ymax]); if (key === memo.key) return memo.pts;
+      const key = JSON.stringify([F.map((f) => (f.fn ? f.src : '')), params, s.xmin, s.xmax, s.ymin, s.ymax, yc]); if (key === memo.key) return memo.pts;
       const list = fns(), old = memo.pts, pts = [], dist = (p, q) => Math.hypot((p.x - q.x) * s.sx, (p.y - q.y) * s.sy), find = (g, o) => P.roots(g, s.xmin, s.xmax, o);
       const put = (kind, f, xs, col) => {
         if (xs.length > 24) return; // 太密了，标出来也看不清，放大以后再标
@@ -638,6 +676,7 @@ T.demo({
       };
       list.forEach((f, i) => list.slice(i + 1).forEach((g) => put('i', f, find((x) => ev(f, x) - ev(g, x)), 'teal')));
       list.forEach((f) => put('z', f, find((x) => ev(f, x)), f.col));
+      if (yc) list.forEach((f) => put('c', f, [0], f.col)); // 与 y 轴的交点
       list.forEach((f) => { // 极值点：导数变号，或者正好是折线的拐点；函数自己跳一下的地方不算
         const d = (x) => der(f, x), xs = find(d, { touch: false, tiny: 1e-8, ok: (q) => Math.abs(d(q)) < 1e-7 || Math.abs(d(q + 2e-5) - d(q - 2e-5)) > .01 });
         put('e', f, xs.filter((x) => Math.abs(ev(f, x + 1e-7) - ev(f, x - 1e-7)) < 1e-3), f.col);
@@ -654,23 +693,28 @@ T.demo({
     // 输入框
     const rows = F.map((f, i) => {
       const d = document.createElement('div'); d.className = 'sl';
-      d.innerHTML = `<label class="f"><span style="color:var(--${f.col})">${['f(x)', 'g(x)', 'h(x)'][i]} =</span><input type="text" autocomplete="off" autocapitalize="off" spellcheck="false"></label><div class="note" style="color:var(--red)"></div>`;
+      d.innerHTML = `<label class="f"><span style="color:var(--${f.col})">${(jr ? ['y₁', 'y₂', 'y₃'] : ['f(x)', 'g(x)', 'h(x)'])[i]} =</span><input type="text" autocomplete="off" autocapitalize="off" spellcheck="false"></label><div class="note" style="color:var(--red)"></div>`;
       const inp = d.querySelector('input'); inp.value = f.src;
       inp.addEventListener('input', () => { f.src = inp.value; compileAll(); });
       ctrl.append(d); return d;
     });
     const pBox = document.createElement('div'); pBox.className = 'stack'; ctrl.append(pBox);
-    const presets = [
-      ['选一个常用函数…', ''], ['二次函数 a x² + b x + c', 'a*x^2+b*x+c'], ['指数 a^x 与对数 log(a,x)', 'a^x;log(a,x);x'], ['幂函数 x^a', 'x^a'],
-      ['正弦型 a·sin(b x + c)', 'a*sin(b*x+c)'], ['对勾函数 x + a/x', 'x+a/x'], ['绝对值 |x − a| + |x − b|', '|x-a|+|x-b|'],
-      ['三次函数 x³ − 3x + a', 'x^3-3x+a'], ['导数题 eˣ − a x', 'e^x-a*x'], ['导数题 ln x − a x', 'ln(x)-a*x'], ['x·eˣ', 'x*e^x'], ['反比例 k/x 与一次 kx+b', 'k/x;k*x+b'],
-    ];
+    const presets = [['更多函数…', ''], ['二次函数 a x² + b x + c', 'a*x^2+b*x+c']].concat(jr ? [['正比例函数 kx', 'k*x'], ['绝对值 |x − a|', '|x-a|']] : [['正弦型 a·sin(b x + c)', 'a*sin(b*x+c)'], ['绝对值 |x − a| + |x − b|', '|x-a|+|x-b|']]); // 常用的在上面的典型情形里
     const sel = document.createElement('select'); sel.innerHTML = presets.map(([n, v]) => `<option value="${T.esc(v)}">${T.esc(n)}</option>`).join('');
     sel.onchange = () => { if (!sel.value) return; const parts = sel.value.split(';'); F.forEach((f, i) => { f.src = parts[i] || ''; rows[i].querySelector('input').value = f.src; }); compileAll(); sel.value = ''; };
     ctrl.insertBefore(sel, rows[0]);
-    P.check(ctrl, { label: 'f(x) 的切线（拖动黄点）', value: showTan, onChange: (v) => { showTan = v; upd(); } });
-    P.check(ctrl, { label: '标出零点、极值点、交点', value: showPts, onChange: (v) => { showPts = v; upd(); } });
-    P.btns(ctrl, [['复位视图', () => st.reset()]]);
+    const tl = P.loop((dt) => { // 切点沿曲线往右走，走到头从左边再来，没有定义的地方跳过
+      const w = st.xmax - st.xmin, lo = st.xmin + w * .03, hi = st.xmax - w * .03;
+      tanX = r2(tanX + dt * w / 9); if (tanX > hi || tanX < lo) tanX = r2(lo);
+      for (let i = 0; i < 300 && !isFinite(ev(F[0], tanX)); i++) tanX = r2(tanX + w / 300);
+      upd();
+    });
+    let tb = null;
+    if (!jr) {
+      P.check(ctrl, { label: 'f(x) 的切线（拖动黄点）', value: showTan, onChange: (v) => { showTan = v; tb.parentNode.hidden = !v; if (!v) tl.stop(); upd(); } });
+      tb = P.toggle(P.bar(ctrl), tl, '切点沿曲线走'); tb.parentNode.hidden = !showTan;
+    }
+    P.check(ctrl, { label: jr ? '标出交点' : '标出零点、极值点、交点', value: showPts, onChange: (v) => { showPts = v; upd(); } });
     const ro = P.readout(ctrl);
     P.note(ctrl, '写法：x^2、2x、sin(2x)、|x-1|、ln(x)、lg(x)、log(2,x)、e^x、sqrt(x)、pi。字母 a、b、c、k 等会自动变成滑块。', true);
     const sliders = {};
@@ -689,12 +733,13 @@ T.demo({
       if (!light) {
         const rowsOut = [];
         if (showTan && F[0].fn) rowsOut.push(['切点', `x = ${nf(tanX)}，f(x) = ${nf(ev(F[0], tanX))}`], ["f′(x)（切线斜率）", nf(der(F[0], tanX), 3)]);
+        if (rect && F[0].fn) rowsOut.push(['图像上的点', `(${nf(tanX)}, ${nf(ev(F[0], tanX))})`], ['矩形面积 |x|·|y|', nf(Math.abs(tanX * ev(F[0], tanX)))]);
         ro.set(rowsOut);
       }
       st.draw();
     }
     compileAll();
-    return () => st.destroy();
+    return () => { tl.stop(); st.destroy(); };
   },
 });
 
@@ -702,8 +747,9 @@ T.demo({
 T.demo({
   id: 'trig', course: 'mh', title: '三角函数与图像变换', kps: ['mh.trigf', 'mh.asin', 'mh.induct'], formula: 'y=A\\sin(\\omega x+\\varphi)+k',
   desc: '单位圆上转动的点画出正弦曲线；调 A、ω、φ、k，并动画演示“先平移后伸缩”和“先伸缩后平移”。',
-  mount(host, ctrl) {
-    let A = 2, w = 2, ph = Math.PI / 3, k = 0, th = Math.PI / 4, anim = null, ghost = null;
+  cases: [['all', '综合', {}], ['sin', 'y＝sin x', { A: 1, w: 1, ph: 0 }], ['A', '只变 A', { w: 1, ph: 0 }], ['w', '只变 ω', { A: 1, ph: 0 }], ['p', '只变 φ', { A: 1, w: 1 }]],
+  mount(host, ctrl, init = {}) {
+    let { A = 2, w = 2, ph = Math.PI / 3, k = 0, th = Math.PI / 4 } = init, anim = null, ghost = null;
     const cur = () => (anim ? anim.p : { A, w, p: ph, k });
     const sinTex = (q) => { // y = A sin(ωx + φ) + k
       const inner = `${r2(q.w) === 1 ? '' : r2(q.w)}x`, sh = piParts(q.p) ? `${q.p < 0 ? '-' : '+'}${piFrac(Math.abs(q.p))}` : '';
@@ -784,7 +830,7 @@ T.demo({
         s.tag('st', `$\\left(${piFrac(xs)},${r2(q.k)}\\right)$`, { px: [X(xs), Y(q.k)], dir: 150, gap: 7, color: K.red, size: 14 });
         if (Math.abs(q.k) > 1e-9) s.tag('mid', `$y=${r2(q.k)}$`, { ppx: [[gx0, Y(q.k)], [gx1, Y(q.k)]], prefer: .95, color: K.teal, size: 15 });
         s.tag('f', `$${sinTex(q)}$`, { ppx: p2, prefer: .62, box, color: K.red, size: 20 });
-        s.tag('s', '$y=\\sin x$', { ppx: p0, prefer: .8, box, color: K.ink2, size: 16 });
+        if (Math.abs(q.A - 1) + Math.abs(q.w - 1) + Math.abs(q.p) + Math.abs(q.k) > 1e-9) s.tag('s', '$y=\\sin x$', { ppx: p0, prefer: .8, box, color: K.ink2, size: 16 }); // 红线就是 sin x 时不重复写
       },
     });
     const loop = P.loop((dt) => {
@@ -803,24 +849,26 @@ T.demo({
     const sk = P.slider(ctrl, { label: 'k（上下平移）', min: -2, max: 2, step: 0.5, value: k, onInput: (v) => { k = v; upd(); } });
     void sA; void sw; void sp; void sk;
     const fm = P.formula(ctrl);
-    P.h(ctrl, '由 y = sin x 变换得到');
-    const stages = (order) => {
-      const id = { A: 1, w: 1, p: 0, k: 0 }; const L = [];
-      const shiftCap = (amt) => `${amt >= 0 ? '向左' : '向右'}平移 ${piText(Math.abs(amt))} 个单位`;
-      const scaleCap = `横坐标变为原来的 ${w === 1 ? '1' : '1/' + nf(w)} 倍（纵坐标不变）`;
-      if (order === 1) { L.push({ cap: '① ' + shiftCap(ph), from: { ...id }, to: { ...id, p: ph } }); L.push({ cap: '② ' + scaleCap, from: { ...id, p: ph }, to: { ...id, w, p: ph } }); }
-      else { L.push({ cap: '① ' + scaleCap, from: { ...id }, to: { ...id, w } }); L.push({ cap: '② ' + shiftCap(ph / w), from: { ...id, w }, to: { ...id, w, p: ph } }); }
-      L.push({ cap: `③ 纵坐标变为原来的 ${nf(A)} 倍`, from: { ...id, w, p: ph }, to: { A, w, p: ph, k: 0 } });
-      if (k) L.push({ cap: `④ ${k > 0 ? '向上' : '向下'}平移 ${nf(Math.abs(k))} 个单位`, from: { A, w, p: ph, k: 0 }, to: { A, w, p: ph, k } });
-      return L;
+    const ne = (u, v) => Math.abs(u - v) > 1e-9, gcd = (u, v) => (v ? gcd(v, u % v) : u);
+    const per = (v) => { const n = Math.round(2 * v), g = gcd(2, n); return ne(2 * v, n) ? '1/' + nf(v) : n / g === 1 ? String(2 / g) : `${2 / g}/${n / g}`; }; // 1/ω 写成分数
+    const stages = (order) => { // 由 y = sin x 一步步变过来；没变的那一步不演
+      const L = [], add = (cap, to) => { const from = L.length ? L[L.length - 1].to : { A: 1, w: 1, p: 0, k: 0 }; L.push({ cap, from: { ...from }, to: { ...from, ...to } }); };
+      const shift = (amt) => `${amt >= 0 ? '向左' : '向右'}平移 ${piText(Math.abs(amt))} 个单位`, scale = `横坐标变为原来的 ${per(w)} 倍（纵坐标不变）`;
+      if (order === 1) { if (ne(ph, 0)) add(shift(ph), { p: ph }); if (ne(w, 1)) add(scale, { w }); }
+      else { if (ne(w, 1)) add(scale, { w }); if (ne(ph, 0)) add(shift(ph / w), { p: ph }); }
+      if (ne(A, 1)) add(`纵坐标变为原来的 ${nf(A)} 倍`, { A });
+      if (ne(k, 0)) add(`${k > 0 ? '向上' : '向下'}平移 ${nf(Math.abs(k))} 个单位`, { k });
+      return L.map((x, i) => ({ ...x, cap: '①②③④'[i] + ' ' + x.cap }));
     };
-    const go = (order) => { anim = { stages: stages(order), i: 0, t: 0, p: { A: 1, w: 1, p: 0, k: 0 }, caption: '' }; ghost = { A: 1, w: 1, p: 0, k: 0 }; loop.start(); playB.innerHTML = '❚❚ 暂停'; };
-    P.btns(ctrl, [['先平移后伸缩', () => go(1), 'pri'], ['先伸缩后平移', () => go(2), 'pri']]);
-    const pb = P.btns(ctrl, [['▶ 转动单位圆', () => { playB.innerHTML = loop.toggle() ? '❚❚ 暂停' : '▶ 转动单位圆'; }]]); const playB = pb.btns[0];
+    const go = (order) => { const L = stages(order); if (!L.length) return; anim = { stages: L, i: 0, t: 0, p: { A: 1, w: 1, p: 0, k: 0 }, caption: '' }; ghost = { A: 1, w: 1, p: 0, k: 0 }; loop.start(); };
+    const bar = P.bar(ctrl), tb = P.btns(bar, [['▶ 先平移后伸缩', () => go(1), 'pri'], ['▶ 先伸缩后平移', () => go(2), 'pri']]);
+    P.toggle(bar, loop, '转动单位圆');
     const ro = P.readout(ctrl);
     P.note(ctrl, '红线是 y = A sin(ωx + φ) + k，灰虚线是 y = sin x。两种变换顺序平移的量不同：先伸缩后平移要移 φ/ω。', true);
     function upd() {
       fm.set(sinTex({ A, w, p: ph, k }));
+      const both = ne(ph, 0) && ne(w, 1); // 平移和伸缩都有，两种顺序才不一样
+      tb.el.hidden = !stages(1).length; tb.btns[1].hidden = !both; tb.btns[0].innerHTML = both ? '▶ 先平移后伸缩' : '▶ 演示变换过程';
       const T0 = 2 * Math.PI / w;
       ro.set([['周期 T', piText(T0)], ['最大值 / 最小值', `${nf(A + k)} / ${nf(-A + k)}`], ['对称轴', `x = ${piText((Math.PI / 2 - ph) / w)} + kT/2`], ['对称中心', `(${piText(-ph / w)} + kT/2, ${nf(k)})`]]);
       st.draw();
@@ -834,9 +882,10 @@ T.demo({
 T.demo({
   id: 'conic', course: 'mh', title: '圆锥曲线的定义', kps: ['mh.ellipse', 'mh.hyper', 'mh.parab', 'mh.conicx'], formula: '\\tfrac{x^2}{a^2}+\\tfrac{y^2}{b^2}=1',
   desc: '拖动曲线上的点 P：椭圆 |PF₁|+|PF₂|=2a，双曲线 ||PF₁|−|PF₂||=2a，抛物线 |PF| 等于到准线距离。',
-  mount(host, ctrl) {
+  cases: [['e', '椭圆', {}], ['h', '双曲线', { type: 'h', a: 4, b: 3 }], ['p', '抛物线', { type: 'p' }], ['ecc', '离心率与准线', { showDir: true, showAbc: false }], ['tan', '切线', { showTan: true, showAbc: false }]],
+  mount(host, ctrl, init = {}) {
     const T0 = Math.atan2(.8, .6); // 椭圆上的点一开始放在好算的位置：a=5、b=3 时是 P(3, 2.4)
-    let type = 'e', a = 5, b = 3, p = 3, t = T0, hb = 1, hu = 0.6, showDir = false, showTan = false, showAsym = true, showAbc = true;
+    let { type = 'e', a = 5, b = 3, p = 3, t = type === 'p' ? 3 : T0, hb = 1, hu = 0.6, showDir = false, showTan = false, showAsym = true, showAbc = true } = init, way = 1;
     const frac = (n, d) => { const k = gcd(Math.round(n * 2), Math.round(d * 2)), p0 = Math.round(n * 2) / k, q0 = Math.round(d * 2) / k; return q0 === 1 ? (p0 === 1 ? '' : String(p0)) : `\\frac{${p0}}{${q0}}`; }; // a、b 都是 0.5 的倍数
     const eqTex = () => (type === 'p' ? `y^2=${r2(2 * p)}x` : `\\dfrac{x^2}{${r2(a * a)}}${type === 'e' ? '+' : '-'}\\dfrac{y^2}{${r2(b * b)}}=1`);
     // t：椭圆的参数角 / 抛物线上 P 的纵坐标；hb、hu：双曲线的支（±1）与参数
@@ -846,7 +895,7 @@ T.demo({
       return { c: p / 2, e: 1, P: [t * t / (2 * p), t], F: [p / 2, 0] };
     };
     const st = new P.Stage(host, {
-      zoom: true, pan: true,
+      zoom: true, pan: true, onGrab: () => walk.stop(),
       hit: (px, py, r) => { const P0 = geo().P; return Math.hypot(st.X(P0[0]) - px, st.Y(P0[1]) - py) < r ? 'P' : null; },
       move: (_, x, y) => {
         if (type === 'e') t = Math.atan2(y / b, x / a);
@@ -918,17 +967,23 @@ T.demo({
     st.setView(-9, 9, -6, 6);
     const typeSeg = P.seg(ctrl, { label: '曲线', options: [['e', '椭圆'], ['h', '双曲线'], ['p', '抛物线']], value: type, onChange: (v) => { type = v; t = v === 'p' ? 3 : T0; hb = 1; hu = 0.6; abBox.hidden = v === 'p'; pBox.hidden = v !== 'p'; if (v === 'e' && b >= a) { b = a - .5; sb.set(b); } upd(); } });
     void typeSeg;
-    const abBox = document.createElement('div'); abBox.className = 'stack'; ctrl.append(abBox);
+    const abBox = document.createElement('div'); abBox.className = 'stack'; abBox.hidden = type === 'p'; ctrl.append(abBox);
     P.slider(abBox, { label: 'a', min: 1, max: 7, step: 0.5, value: a, onInput: (v) => { a = v; if (type === 'e' && b >= a) { b = a - .5; sb.set(b); } upd(); } });
     const sb = P.slider(abBox, { label: 'b', min: 0.5, max: 6, step: 0.5, value: b, onInput: (v) => { b = type === 'e' ? Math.min(v, a - .5) : v; sb.set(b); upd(); } });
-    const pBox = document.createElement('div'); pBox.className = 'stack'; pBox.hidden = true; ctrl.append(pBox);
+    const pBox = document.createElement('div'); pBox.className = 'stack'; pBox.hidden = type !== 'p'; ctrl.append(pBox);
     P.slider(pBox, { label: 'p（焦点到准线的距离）', min: 0.5, max: 8, step: 0.5, value: p, onInput: (v) => { p = v; upd(); } });
     const fm = P.formula(ctrl); const ro = P.readout(ctrl);
     P.check(ctrl, { label: '标出 a、b、c（p）', value: showAbc, onChange: (v) => { showAbc = v; upd(); } });
     P.check(ctrl, { label: '准线（离心率 e = |PF| / d）', value: showDir, onChange: (v) => { showDir = v; upd(); } });
     P.check(ctrl, { label: '双曲线的渐近线', value: showAsym, onChange: (v) => { showAsym = v; upd(); } });
     P.check(ctrl, { label: '过 P 的切线', value: showTan, onChange: (v) => { showTan = v; upd(); } });
-    P.btns(ctrl, [['复位视图', () => st.reset()]]);
+    const walk = P.loop((dt) => { // P 沿曲线走：椭圆一圈圈地转，双曲线、抛物线在一段里来回
+      if (type === 'e') t += .8 * dt;
+      else if (type === 'h') { hu += way * .7 * dt; if (Math.abs(hu) > 1.4) { way = -way; hu = T.clamp(hu, -1.4, 1.4); } }
+      else { t += way * 2.5 * dt; if (Math.abs(t) > 5) { way = -way; t = T.clamp(t, -5, 5); } }
+      upd();
+    });
+    P.toggle(P.bar(ctrl), walk, 'P 沿曲线走');
     function upd() {
       const g = geo(); const [px, py] = g.P;
       if (type === 'e') {
@@ -946,7 +1001,7 @@ T.demo({
       st.draw();
     }
     upd();
-    return () => st.destroy();
+    return () => { walk.stop(); st.destroy(); };
   },
 });
 
@@ -954,13 +1009,15 @@ T.demo({
 T.demo({
   id: 'cube', course: 'mh', title: '正方体的截面', kps: ['mh.pos', 'mh.perp', 'mh.solid'], formula: '\\text{截面} = \\text{平面} \\cap \\text{正方体}',
   desc: '用过三点的平面截正方体：拖动画面旋转，拖动红点沿棱移动，看截面是三角形、四边形、五边形还是六边形。',
-  mount(host, ctrl) {
+  // 典型截面都选在默认视角下“正面朝人”的那一组（法向量与视线夹角小），一打开就看得清
+  cases: [['hex', '正六边形', {}], ['tri', '正三角形', { at: [['AB', 1], ['A1B1', 0], ['B1C1', 1]] }], ['rect', '矩形（对角面）', { at: [['AB', 0], ['BC', 1], ['CC1', 1]] }], ['trap', '等腰梯形', { at: [['AB', 0], ['BC', 1], ['C1D1', .5]] }], ['penta', '五边形', { at: [['AB', .5], ['BC', .5], ['DD1', .75]] }]],
+  mount(host, ctrl, init = {}) {
     const V = { A: [0, 0, 0], B: [2, 0, 0], C: [2, 2, 0], D: [0, 2, 0], A1: [0, 0, 2], B1: [2, 0, 2], C1: [2, 2, 2], D1: [0, 2, 2] };
     const EDGES = ['AB', 'BC', 'CD', 'DA', 'A1B1', 'B1C1', 'C1D1', 'D1A1', 'AA1', 'BB1', 'CC1', 'DD1'];
     const ends = (e) => { const m = e.match(/^([A-D]1?)([A-D]1?)$/); return [m[1], m[2]]; };
     const FACES = [[['A', 'B', 'C', 'D'], [0, 0, -1]], [['A1', 'B1', 'C1', 'D1'], [0, 0, 1]], [['A', 'B', 'B1', 'A1'], [0, -1, 0]], [['C', 'D', 'D1', 'C1'], [0, 1, 0]], [['B', 'C', 'C1', 'B1'], [1, 0, 0]], [['A', 'D', 'D1', 'A1'], [-1, 0, 0]]];
-    const pts3 = [{ e: 'AB', l: .5 }, { e: 'BC', l: .5 }, { e: 'CC1', l: .5 }];
-    let yaw = -0.62, pitch = 0.42;
+    const pts3 = (init.at || [['AB', .5], ['BC', .5], ['CC1', .5]]).map(([e, l]) => ({ e, l }));
+    let { yaw = -0.62, pitch = 0.42 } = init;
     const pos = (q) => { const [u, v] = ends(q.e); const a = V[u], b = V[v]; return a.map((x, i) => x + (b[i] - x) * q.l); };
     const sub = (a, b) => a.map((x, i) => x - b[i]), dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
     const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -999,6 +1056,7 @@ T.demo({
     }
     let prj = null;
     const st = new P.Stage(host, {
+      onGrab: () => spin.stop(),
       draw: (c, s) => {
         const K = s.c; const S = Math.min(s.w, s.h) * .27; const cx = s.w / 2, cy = s.h / 2 + S * .1;
         const cyw = Math.cos(yaw), syw = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
@@ -1042,10 +1100,8 @@ T.demo({
         q.l = Math.round(T.clamp(((p.x - a[0]) * dx + (p.y - a[1]) * dy) / L, 0, 1) * 20) / 20; sl[h.i].set(q.l); upd();
       },
     });
-    // 预设截面都选在默认视角下“正面朝人”的那一组（法向量与视线夹角小），一打开就看得清
-    const presets = [['正六边形', [['AB', .5], ['BC', .5], ['CC1', .5]]], ['正三角形', [['AB', 1], ['A1B1', 0], ['B1C1', 1]]], ['矩形（对角面）', [['AB', 0], ['BC', 1], ['CC1', 1]]], ['等腰梯形', [['AB', 0], ['BC', 1], ['C1D1', .5]]], ['五边形', [['AB', .5], ['BC', .5], ['DD1', .75]]]];
-    P.h(ctrl, '快速选择');
-    P.btns(ctrl, presets.map(([n, cfg]) => [n, () => { cfg.forEach(([e, l], i) => { pts3[i].e = e; pts3[i].l = l; sel[i].value = e; sl[i].set(l); }); upd(); }]));
+    const spin = P.loop((dt) => { yaw += .6 * dt; st.draw(); });
+    P.toggle(P.bar(ctrl), spin, '转一转');
     P.h(ctrl, '三个点所在的棱和位置');
     const sel = [], sl = [];
     pts3.forEach((q, i) => {
@@ -1061,7 +1117,7 @@ T.demo({
       st.draw();
     }
     upd();
-    return () => st.destroy();
+    return () => { spin.stop(); st.destroy(); };
   },
 });
 })();

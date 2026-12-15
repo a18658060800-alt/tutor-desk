@@ -34,7 +34,7 @@ try {
     await t.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });
     await t.go(s.url); await t.sees(/欢迎使用/, 20e3); const id = await t.ev(SEED), bad = [], gone = [];
     // 全屏页面夹在中间：进出一次以后，后面的页面也要认得出
-    const pages = ['home', 'students', `s-${id.st}`, 'board', 'lessons', `l-${id.l}`, `class-${id.l}`, `print-${id.l}`, 'bank', 'import', 'd-quad', 'demos', 'settings', 'home'];
+    const pages = ['home', 'students', `s-${id.st}`, 'board', 'lessons', `l-${id.l}`, `class-${id.l}`, `print-${id.l}`, 'bank', 'import', 'd-quad', 'demos', 'd-lens.near', 'demos-ph', 'settings', 'home'];
     for (const p of pages) {
       await t.ev(`T.go('${p}')`); await sleep(250);
       const x = await t.ev(EDGE); if (x) bad.push(`${p} ${x}`);

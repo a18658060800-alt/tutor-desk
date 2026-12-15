@@ -5,70 +5,147 @@ const S = T.store, KB = T.KB;
 /* 返回上一页：应用内有上一页就后退，否则去 fallback */
 T.back = (fallback) => { if (T.prevRoute) history.back(); else T.go(fallback); };
 
-/* ---------- 挂载一个演示：左边画布，右边控件 ---------- */
-T.mountDemo = (container, id, { ctrlHidden = false } = {}) => {
-  const def = T.DEMOS.find((d) => d.id === id);
+/* ---------- 挂载一个演示 ----------
+   上面一排典型情形（点一下就换过去），中间画布，右边（竖屏时在下面）控件，图下面一条放播放按钮和时间滑块。
+   ref：'quad' 或 'quad.one'（演示.情形）；course：从哪门课打开的（同一个演示在不同的课里名字、情形不同）。
+   onCase(原来的情形, 新情形)：换了情形以后调用，外面用来换一份笔迹。 */
+T.mountDemo = (container, ref, { course = '', ctrlHidden = false, onCase } = {}) => {
+  let hit = T.findDemo(ref, course), run = null, tags = true;
   const main = document.createElement('div'); main.className = 'demo-main' + (ctrlHidden ? ' ctrl-hidden' : '');
-  main.innerHTML = '<div class="stage"></div><div class="ctrl"></div>';
+  main.innerHTML = `<div class="cases no-ink"><div class="cs" role="tablist" aria-label="典型情形"></div><div class="tools">
+      <button type="button" class="btn sm" data-ghost title="把现在的图淡淡地留在底下，再调参数，就能和原来对比">对比</button>
+      <button type="button" class="btn sm on" data-tags aria-pressed="true" title="图上写出公式和数值；想先让学生自己写，就关掉">图上公式</button>
+      <button type="button" class="btn sm" data-reset title="回到这种情形一开始的样子">${T.icon('undo', 16)}<span class="lbl">还原</span></button>
+    </div></div><div class="stage"></div><div class="play no-ink"></div><div class="ctrl"></div>`;
   container.append(main);
-  const stage = main.firstElementChild, ctrl = main.lastElementChild;
-  let undo = null;
-  if (!def) stage.innerHTML = '<p class="boot">找不到这个演示</p>';
-  else {
-    try {
-      undo = def.mount(stage, ctrl);
-      const sg = stage._stage, ck = T.P.check(ctrl, { label: '图上写出公式和数值', value: true, onChange: (v) => { sg.tagsOn = v; sg.draw(); } }); // 想先让学生自己写，就关掉
-      ctrl.prepend(ck.el);
-    } catch (e) { console.error(e); stage.innerHTML = `<p class="boot">演示出错：${T.esc(e.message)}</p>`; }
-  }
+  const [strip, stage, play, ctrl] = main.children, cs = strip.firstElementChild, btn = (k) => T.$(`[data-${k}]`, strip);
+  ctrl._play = play;
+  const stop = () => { if (run) { try { if (run.undo) run.undo(); } catch (e) { console.error(e); } run = null; } };
+  const build = () => {
+    stop();
+    for (const e of [...stage.children]) if (!e.classList.contains('ink')) e.remove(); // 批注层留着
+    ctrl.innerHTML = ''; play.innerHTML = ''; btn('ghost').classList.remove('on'); btn('ghost').textContent = '对比';
+    cs.innerHTML = hit.cases.map((c) => `<button type="button" role="tab" data-case="${T.esc(c.id)}" class="${c === hit.cs ? 'on' : ''}" aria-selected="${c === hit.cs}">${T.esc(c.name)}</button>`).join('');
+    cs.hidden = hit.cases.length < 2;
+    try { run = T.runDemo(hit, stage, ctrl); const sg = stage._stage; if (sg) { sg.tagsOn = tags; sg.draw(); } }
+    catch (e) { console.error(e); stage.insertAdjacentHTML('afterbegin', `<p class="boot">演示出错：${T.esc(e.message)}</p>`); }
+    const on = cs.querySelector('.on'); // 选中的那个滚到中间
+    if (on) { const r = on.getBoundingClientRect(), q = cs.getBoundingClientRect(); cs.scrollLeft += r.left - q.left - (q.width - r.width) / 2; }
+  };
+  if (!hit) { strip.hidden = true; stage.innerHTML = '<p class="boot">找不到这个演示</p>'; }
+  else build();
+  strip.addEventListener('click', (e) => {
+    const sg = stage._stage, c = e.target.closest('[data-case]');
+    if (c) { const from = hit.cs, to = hit.cases.find((x) => x.id === c.dataset.case); if (to && to !== from) { hit = { ...hit, cs: to }; build(); if (onCase) onCase(from && from.id, to.id); } }
+    else if (e.target.closest('[data-reset]')) build();
+    else if (e.target.closest('[data-tags]')) { tags = !tags; const b = btn('tags'); b.classList.toggle('on', tags); b.setAttribute('aria-pressed', tags); if (sg) { sg.tagsOn = tags; sg.draw(); } }
+    else if (e.target.closest('[data-ghost]') && sg) { const on = !sg.past; sg.snap(on); btn('ghost').classList.toggle('on', on); btn('ghost').textContent = on ? '取消对比' : '对比'; }
+  });
   return {
-    def, main, stage, ctrl,
-    destroy() { try { if (undo) undo(); } catch (e) { console.error(e); } main.remove(); },
+    main, stage, ctrl, play, first: hit && hit.cs && hit.cs.id,
+    get hit() { return hit; },
+    pause() { if (run) for (const L of run.loops) if (L.running) { L.stop(); L.paused = true; } }, // 上课翻到别的页
+    resume() { if (run) for (const L of run.loops) if (L.paused) { L.paused = false; L.start(); } },
+    destroy() { stop(); main.remove(); },
   };
 };
+T.demoLink = (hit) => hit.def.id + (hit.cs ? '.' + hit.cs.id : ''); // 带上情形，换到哪门课打开都一样
 
-/* ---------- 演示库 ---------- */
+/* ---------- 一门课的演示卡片 ----------
+   缩略图是把演示真的画一遍（静止、不写字，每帧画一张），点卡片打开，点下面的标签直接打开那种情形。返回清理函数 */
+const TW = 640, TH = 320; // 缩略图按这么大画，再整体缩小
+T.demoCards = (box, cid) => {
+  const list = T.demosOf(cid), runs = [];
+  box.innerHTML = list.length ? `<div class="dgrid">${list.map((f) => `<article class="dcard">
+      <a class="go" href="#d-${T.esc(f.ref)}" aria-label="打开演示：${T.esc(f.title)}" title="${T.esc(f.desc || '')}"></a>
+      <div class="thumb"><div class="stage" style="width:${TW}px;height:${TH}px"></div></div>
+      <div class="meta"><h3>${T.esc(f.title)}</h3>${f.unit ? `<span>${T.esc(f.unit)}</span>` : ''}</div>
+      <div class="f">${T.math(f.formula)}</div>
+      ${f.cases.length > 1 ? `<div class="chips">${f.cases.map((c) => `<a class="chip" href="#d-${T.esc(f.def.id)}.${T.esc(c.id)}">${T.esc(c.name)}</a>`).join('')}</div>` : ''}
+    </article>`).join('')}</div>` : '<div class="empty"><h3>这门课还没有演示</h3></div>';
+  const thumbs = T.$$('.thumb', box); let dead = false, k = 0;
+  const fit = (t) => { t.firstElementChild.style.transform = `scale(${t.clientWidth / TW})`; };
+  const ro = new ResizeObserver((es) => es.forEach((e) => fit(e.target)));
+  const next = () => {
+    if (dead || k >= thumbs.length) return;
+    const t = thumbs[k], f = list[k++], host = t.firstElementChild;
+    fit(t); ro.observe(t); host._mini = Math.max(1, (t.clientWidth / TW) * (window.devicePixelRatio || 1));
+    try { runs.push(T.runDemo({ ...f, cs: f.cases[0] }, host, document.createElement('div'), true)); } catch (e) { console.error(e); }
+    requestAnimationFrame(next);
+  };
+  requestAnimationFrame(() => requestAnimationFrame(next)); // 先让卡片露面，再一张张画
+  return () => { dead = true; ro.disconnect(); runs.forEach((r) => { try { if (r.undo) r.undo(); } catch (e) { console.error(e); } }); };
+};
+const tabsHTML = (cid) => `<div class="seg dtabs" role="tablist" aria-label="学段和学科">${KB.courses.map((c) => `<button type="button" role="tab" data-c="${c.id}" class="${c.id === cid ? 'on' : ''}" aria-selected="${c.id === cid}">${T.esc(c.name)}<span class="n">${T.demosOf(c.id).length}</span></button>`).join('')}</div>`;
+const courseOr = (...cs) => cs.find((c) => c && KB.course(c)) || KB.courses[0].id;
+
+/* 挑一个演示（备课时选、上课时临时打开、演示页里换一个）：四门课分开，和演示库一样的卡片 */
+T.pickDemo = ({ course, title = '选择演示', onPick }) => {
+  let cid = courseOr(course, T.demoCourse), kill = null;
+  const box = document.createElement('div');
+  const m = T.modal({ title, wide: true, body: box, onClose: () => { if (kill) kill(); } });
+  const draw = () => { box.innerHTML = tabsHTML(cid) + '<div data-cards></div>'; if (kill) kill(); kill = T.demoCards(T.$('[data-cards]', box), cid); };
+  box.addEventListener('click', (e) => {
+    const t = e.target.closest('[data-c]'); if (t) { cid = t.dataset.c; draw(); return; }
+    const a = e.target.closest('a[href^="#d-"]'); if (!a) return;
+    e.preventDefault(); m.close(); onPick(decodeURIComponent(a.getAttribute('href').slice(3)));
+  });
+  draw();
+  return m;
+};
+
+/* ---------- 演示库：初中数学、初中物理、高中数学、高中物理分开，一次看一门 ---------- */
+T.demoCourse = ''; // 刚才看的是哪门课，只记在内存里；没有就看下一节课是哪门
 T.views.demos = {
   title: '演示',
-  render(el) {
-    el.innerHTML = `<div class="page-head"><div><h1>课堂演示</h1><div class="sub">${T.DEMOS.length} 个能拖、能调的动态演示，不联网也能用；上课时 Apple Pencil 可以直接在上面写。</div></div></div>
-      <div class="demo-gal">${KB.courses.map((c) => {
-        const ds = T.DEMOS.filter((d) => d.course === c.id); if (!ds.length) return '';
-        return `<h2>${T.esc(c.name)}<span class="small muted">${ds.length} 个</span></h2><div class="grid-cards">${ds.map((d) => `<a class="dcard" href="#d-${d.id}"><div class="f">${T.math(d.formula)}</div><h3>${T.esc(d.title)}</h3><p>${T.esc(d.desc)}</p></a>`).join('')}</div>`;
-      }).join('')}</div>`;
+  render(el, param) {
+    const nx = T.upcoming()[0];
+    let cid = courseOr(param, T.demoCourse, nx && nx.course), kill = null;
+    el.innerHTML = `<div class="page-head"><div><h1>课堂演示</h1><div class="sub">按课本章节排好，能拖、能调；点卡片下面的标签，直接打开那种典型情形。不联网也能用。</div></div></div><div data-tabs></div><div data-cards></div>`;
+    const draw = () => {
+      T.demoCourse = cid; if (location.hash !== '#demos-' + cid) history.replaceState(null, '', '#demos-' + cid); // 返回时回到这门课
+      T.$('[data-tabs]', el).innerHTML = tabsHTML(cid);
+      if (kill) kill(); kill = T.demoCards(T.$('[data-cards]', el), cid);
+    };
+    el.addEventListener('click', (e) => { const t = e.target.closest('[data-c]'); if (t && t.dataset.c !== cid) { cid = t.dataset.c; draw(); } });
+    draw();
+    return () => { if (kill) kill(); };
   },
 };
 
-/* ---------- 单个演示（全屏） ---------- */
+/* ---------- 单个演示（全屏）：#d-quad 或 #d-quad.one ---------- */
 T.views.d = {
   title: '演示', fs: true,
-  render(el, id) {
-    const def = T.DEMOS.find((d) => d.id === id);
-    if (!def) { el.innerHTML = '<div class="empty" style="margin:60px auto;max-width:520px"><h3>找不到这个演示</h3><div class="row"><a class="btn" href="#demos">回到演示库</a></div></div>'; return null; }
-    let hidden = false;
+  render(el, ref) {
+    const hit = T.findDemo(ref);
+    if (!hit) { el.innerHTML = '<div class="empty" style="margin:60px auto;max-width:520px"><h3>找不到这个演示</h3><div class="row"><a class="btn" href="#demos">回到演示库</a></div></div>'; return null; }
+    T.demoCourse = hit.cid;
+    let hidden = false; const inks = {}; // 每种情形一份笔迹
     el.innerHTML = `<div class="demo">
       <div class="fs-bar">
         <button class="icon-btn" type="button" data-back aria-label="返回">${T.icon('back')}</button>
-        <h2>${T.esc(def.title)}</h2>
+        <button class="dtitle" type="button" data-pick title="换一个演示"><h2>${T.esc(hit.title)}</h2><span class="small muted">${T.esc(T.courseName(hit.cid))}${hit.unit ? ' · ' + T.esc(hit.unit) : ''}</span>${T.icon('down', 16)}</button>
         <span class="spacer"></span>
         <div data-inkbar></div>
         <button class="btn sm" type="button" data-pen></button>
         <button class="btn sm" type="button" data-ctrl></button>
       </div></div>`;
     const box = T.$('.demo', el);
-    const dm = T.mountDemo(box, id);
+    const dm = T.mountDemo(box, ref, { onCase: (from, to) => { inks[from] = ink.dump(); ink.load(inks[to] || null); history.replaceState(null, '', `#d-${hit.def.id}.${to}`); } });
     const ink = new T.Ink(dm.stage, {});
     const bar = T.inkBar(ink); T.$('[data-inkbar]', el).append(bar);
     const chrome = () => {
-      T.$('[data-pen]', el).innerHTML = ink.enabled ? `${T.icon('pen', 18)} 笔：写字` : `${T.icon('hand', 18)} 笔：拖图`;
-      T.$('[data-pen]', el).title = ink.enabled ? 'Apple Pencil 现在用来批注；点一下改成用笔拖动图形' : 'Apple Pencil 现在用来拖动图形；点一下改回批注';
-      T.$('[data-ctrl]', el).innerHTML = `${T.icon('sliders', 18)} ${hidden ? '显示控件' : '收起控件'}`;
+      const pen = T.$('[data-pen]', el);
+      pen.innerHTML = ink.enabled ? `${T.icon('pen', 18)}<span class="lbl">笔：写字</span>` : `${T.icon('hand', 18)}<span class="lbl">笔：拖图</span>`;
+      pen.title = ink.enabled ? 'Apple Pencil 现在用来批注；点一下改成用笔拖动图形' : 'Apple Pencil 现在用来拖动图形；点一下改回批注';
+      T.$('[data-ctrl]', el).innerHTML = `${T.icon('sliders', 18)}<span class="lbl">${hidden ? '显示控件' : '收起控件'}</span>`;
       bar.hidden = !ink.enabled;
     };
     el.addEventListener('click', (e) => {
       if (e.target.closest('[data-back]')) T.back('demos');
       if (e.target.closest('[data-pen]')) { ink.enabled = !ink.enabled; chrome(); }
       if (e.target.closest('[data-ctrl]')) { hidden = !hidden; dm.main.classList.toggle('ctrl-hidden', hidden); chrome(); }
+      if (e.target.closest('[data-pick]')) T.pickDemo({ course: hit.cid, title: '换一个演示', onPick: (r) => { const had = T.prevRoute; history.replaceState(null, '', '#d-' + r); T.render(); T.prevRoute = had; } }); // 返回还是回到进来以前的那一页
     });
     chrome();
     return () => { bar.destroy(); ink.destroy(); dm.destroy(); };

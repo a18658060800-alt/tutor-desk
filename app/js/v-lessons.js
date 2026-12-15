@@ -125,7 +125,12 @@ T.views.l = {
           <button class="btn sm ghost" type="button" data-act="qdel" title="移出这节课" aria-label="移出这节课">${T.icon('x', 16)}</button>
         </div></div>`;
     };
-    const demoSel = (b) => `<div class="row"><select data-bf="demo" style="width:auto;flex:1;min-width:200px"><option value="">选择一个演示…</option>${KB.courses.map((c) => `<optgroup label="${c.name}">${T.DEMOS.filter((d) => d.course === c.id).map((d) => `<option value="${d.id}" ${d.id === b.demo ? 'selected' : ''}>${T.esc(d.title)}</option>`).join('')}</optgroup>`).join('')}</select>${b.demo ? `<a class="btn sm ghost" href="#d-${b.demo}">${T.icon('play', 16)} 试一下</a>` : ''}</div>`;
+    const demoSel = (b) => { // 选好的演示和情形；“选择演示”打开和演示库一样的卡片，按这节课的课程先显示
+      const h = b.demo && T.findDemo(T.demoRef(b), L.course);
+      return `<div class="row">${h ? `<span class="chip">${T.esc(h.title)}${h.cases.length > 1 && h.cs ? ' · ' + T.esc(h.cs.name) : ''}</span>` : b.demo ? `<span class="chip red">找不到演示“${T.esc(b.demo)}”</span>` : ''}
+        <button class="btn sm${h ? ' ghost' : ' pri'}" type="button" data-act="demo">${T.icon('play', 16)} ${h ? '换一个' : '选择演示'}</button>
+        ${h ? `<a class="btn sm ghost" href="#d-${T.esc(T.demoLink(h))}">试一下</a>` : ''}</div>`;
+    };
     const blockHTML = (b, i) => `
       <div class="block" data-bid="${b.id}">
         <div class="block-head">
@@ -200,11 +205,7 @@ T.views.l = {
         if (t.dataset.f === 'studentId') { const s = S.get('students', t.value); const cs = s ? T.coursesOf(s) : []; if (cs.length && !cs.includes(L.course)) L.course = cs[0]; }
         touch(); draw();
       }
-      if (t.dataset.bf === 'type' || t.dataset.bf === 'demo') {
-        const b = blockOf(t); if (!b) return; b[t.dataset.bf] = t.value;
-        if (t.dataset.bf === 'demo' && t.value && !b.title) b.title = (T.DEMOS.find((d) => d.id === t.value) || {}).title || '';
-        touch(); draw();
-      }
+      if (t.dataset.bf === 'type') { const b = blockOf(t); if (!b) return; b.type = t.value; touch(); draw(); }
     });
     el.addEventListener('click', async (e) => {
       if (!L) return;
@@ -221,6 +222,7 @@ T.views.l = {
       else if (a === 'down' && i < L.blocks.length - 1) { [L.blocks[i + 1], L.blocks[i]] = [L.blocks[i], L.blocks[i + 1]]; touch(); draw(); }
       else if (a === 'del') { if (b.body || b.qids.length) { if (!(await T.confirm(`删除“${b.title || T.btName(b.type)}”这个环节？（题目本身还在题库里）`, { ok: '删除', danger: true }))) return; } L.blocks.splice(i, 1); touch(); draw(); }
       else if (a === 'pv') { preview.has(b.id) ? preview.delete(b.id) : preview.add(b.id); draw(); }
+      else if (a === 'demo') T.pickDemo({ course: L.course, onPick: (r) => { const h = T.findDemo(r, L.course); if (!h) return; b.demo = h.def.id; b.case = h.cs ? h.cs.id : ''; if (!b.title) b.title = h.title; touch(); draw(); } });
       else if (a === 'pick') T.pickQuestions({ course: L.course, exclude: S.lessonQids(L), onPick: (ids) => addQs(b, ids) });
       else if (a === 'newq') { const s = S.get('students', L.studentId); T.editQuestion(null, { defaults: { course: L.course, grade: s ? s.grade : '' }, onSave: (q) => addQs(b, [q.id]) }); }
       else if (a === 'qans') { const q = S.get('questions', b.qids[qi]); if (q) { const m = T.modal({ title: '答案与解析', wide: true, body: T.qHTML(q, { ans: true, meta: true }) }); T.hydrateImgs(m.body); } }

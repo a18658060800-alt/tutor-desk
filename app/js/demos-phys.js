@@ -76,18 +76,20 @@ function chart(c, K, R, o) {
 }
 const snap = (v, range) => (range > 1 ? Math.round(v * 100) / 100 : v); // 手动取的时刻落在 0.01 的整数倍上，写出来的数才好算
 
-/* 时间轴：滑块 + 播放/暂停 + 从头 */
-function player(ctrl, o) { // t0：刚打开时停在哪一刻（各种量都看得见）；这时点播放，还是从头放
+/* 时间轴：播放/暂停 + 从头 + 滑块，放在图下面那一条上 */
+function player(ctrl, o) { // t0：刚打开时停在哪一刻（各种量都看得见）；这时点播放，还是从头放。unit：滑块上的单位，默认秒
   let max = o.max(), t = Math.min(o.t0 || 0, max), fresh = t > 0;
-  const sl = P.slider(ctrl, { label: o.label || '时间 t', min: 0, max, step: 'any', value: t, fmt: (v) => nf(v) + ' s', onInput: (v) => { t = Math.min(max, snap(v, max)); fresh = false; stop(); o.onChange(t); } });
+  const bar = P.bar(ctrl), unit = o.unit ?? ' s';
+  const bs = P.btns(bar, [['▶ 播放', () => { if (fresh || (!loop.running && !o.wrap && t >= max - 1e-6)) t = 0; fresh = false; loop.toggle(); }, 'pri'], ['⟲ 从头', () => { t = 0; fresh = false; sl.set(0); o.onChange(0); }], ...(o.extra || [])]);
+  const btn = bs.btns[0];
+  const sl = P.slider(bar, { label: o.label || '时间 t', min: 0, max, step: 'any', value: t, fmt: (v) => nf(v) + unit, onInput: (v) => { t = Math.min(max, snap(v, max)); fresh = false; stop(); o.onChange(t); } });
   const loop = P.loop((dt) => {
     t += dt * (o.speed ? o.speed() : 1);
-    if (t >= max) { if (o.wrap) t %= max; else { t = max; sl.set(t); o.onChange(t); btn.innerHTML = '▶ 播放'; return false; } }
+    if (t >= max) { if (o.wrap) t %= max; else { t = max; sl.set(t); o.onChange(t); return false; } }
     sl.set(t); o.onChange(t);
   });
-  const stop = () => { loop.stop(); btn.innerHTML = '▶ 播放'; };
-  const bs = P.btns(ctrl, [['▶ 播放', () => { if (fresh || (!loop.running && !o.wrap && t >= max - 1e-6)) t = 0; fresh = false; btn.innerHTML = loop.toggle() ? '❚❚ 暂停' : '▶ 播放'; }, 'pri'], ['⟲ 从头', () => { t = 0; fresh = false; sl.set(0); o.onChange(0); }], ...(o.extra || [])]);
-  const btn = bs.btns[0];
+  loop.on = (run) => { btn.innerHTML = run ? '❚❚ 暂停' : '▶ 播放'; };
+  const stop = () => loop.stop();
   return {
     get t() { return t; },
     set(v, keep) { t = o.wrap ? ((v % max) + max) % max : T.clamp(v, 0, max); fresh = !!keep && t > 0; sl.set(t); o.onChange(t); },
@@ -100,8 +102,9 @@ function player(ctrl, o) { // t0：刚打开时停在哪一刻（各种量都看
 T.demo({
   id: 'lens', course: 'pj', title: '凸透镜成像规律', kps: ['pj.lens', 'pj.eye'], formula: '\\frac1u+\\frac1v=\\frac1f',
   desc: '拖动物体改变物距，三条特殊光线自动作图；像的位置、大小、正倒、虚实和应用同步给出，也可换成凹透镜。',
-  mount(host, ctrl) {
-    let kind = 'cv', f = 10, u = 30, h = 6, rays = true;
+  cases: [['far', 'u＞2f', {}], ['eq2', 'u＝2f', { u: 20 }], ['mid', 'f＜u＜2f', { u: 15 }], ['eq1', 'u＝f', { u: 10 }], ['near', 'u＜f', { u: 5 }], ['cc', '凹透镜', { kind: 'cc' }]],
+  mount(host, ctrl, init = {}) {
+    let { kind = 'cv', f = 10, u = 30, h = 6, rays = true } = init, last = null;
     const calc = () => { const fe = kind === 'cv' ? f : -f; if (Math.abs(u - fe) < 0.05) return null; const v = (u * fe) / (u - fe); return { v, m: -v / u, H: (-v / u) * h }; };
     const nature = (R) => {
       if (!R) return ['不成像（折射光线平行）', '获得平行光', 3];
@@ -111,7 +114,7 @@ T.demo({
       if (Math.abs(am - 1) < .005) return ['倒立、等大、实像', '测焦距', 1];
       return am < 1 ? ['倒立、缩小、实像', '照相机、眼睛', 0] : ['倒立、放大、实像', '投影仪、幻灯机', 2];
     };
-    const anim = P.loop((dt) => { u -= dt * 5; if (u <= 2) { u = 2; upd(); return false; } upd(); });
+    const anim = P.loop((dt) => { u -= dt * 5; if (u <= 2) { u = 2; upd(); return false; } last = u; upd(); }); // last：暂停时停在哪；没动过就接着走
     const st = new P.Stage(host, {
       zoom: true, pan: true, equal: false, // 竖直方向画大一些，物和像才看得清；光线还是直的，交点位置不变
       hit: (px, py, r) => { const x = st.X(-u); return Math.abs(px - x) < r && py > st.Y(h) - r && py < st.Y(0) + 6 ? 'obj' : null; },
@@ -190,9 +193,10 @@ T.demo({
     }
     P.seg(ctrl, { label: '透镜', options: [['cv', '凸透镜'], ['cc', '凹透镜']], value: kind, onChange: (v) => { kind = v; upd(); } });
     P.slider(ctrl, { label: '焦距 f', min: 5, max: 15, step: 1, value: f, unit: ' cm', onInput: (v) => { f = v; upd(); } });
-    const su = P.slider(ctrl, { label: '物距 u（也可直接拖动物体）', min: 1, max: 60, step: .5, value: u, unit: ' cm', onInput: (v) => { u = v; anim.stop(); upd(); } });
+    const bar = P.bar(ctrl);
+    P.toggle(bar, anim, '物体由远及近', { before: () => { if (u !== last || u <= 2) u = 55; } });
+    const su = P.slider(bar, { label: '物距 u', min: 1, max: 60, step: .5, value: u, unit: ' cm', onInput: (v) => { u = v; anim.stop(); upd(); } });
     P.check(ctrl, { label: '画三条特殊光线', value: rays, onChange: (v) => { rays = v; st.draw(); } });
-    P.btns(ctrl, [['▶ 物体由远及近', () => { u = 55; anim.start(); }, 'pri'], ['u = 2f', () => { anim.stop(); u = 2 * f; upd(); }], ['u = f', () => { anim.stop(); u = f; upd(); }], ['u = f/2', () => { anim.stop(); u = f / 2; upd(); }]]);
     const ro = P.readout(ctrl);
     const tb = document.createElement('table'); tb.className = 'tbl';
     tb.innerHTML = '<thead><tr><th>物距</th><th>像距</th><th>像的性质</th><th>应用</th></tr></thead><tbody>' + [
@@ -221,8 +225,9 @@ T.demo({
 T.demo({
   id: 'lever', course: 'pj', title: '杠杆的平衡条件', kps: ['pj.lever'], formula: 'F_1L_1=F_2L_2',
   desc: '拖动钩码或弹簧测力计改变位置；测力计斜拉时力臂变短、拉力变大。每个钩码重 0.5 N，每格长度相同。',
-  mount(host, ctrl) {
-    let mode = 'hh', nL = 2, nR = 3, pL = -3, pR = 2, pS = 3, ang = 30, tilt = 0;
+  cases: [['bal', '平衡', {}], ['tip', '不平衡', { nL: 3 }], ['up', '测力计竖直拉', { mode: 'hs', ang: 0 }], ['slant', '测力计斜着拉', { mode: 'hs', ang: 60 }]],
+  mount(host, ctrl, init = {}) {
+    let { mode = 'hh', nL = 2, nR = 3, pL = -3, pR = 2, pS = 3, ang = 30 } = init, tilt = 0;
     const W = 0.5, STR = 1.5, BH = .42, SC = .45; // 挂线长、每个钩码高、1 N 的力画多长
     const torque = () => {
       const t1 = nL * W * -pL;
@@ -302,9 +307,9 @@ T.demo({
     refit();
     P.seg(ctrl, { label: '方式', options: [['hh', '两边挂钩码'], ['hs', '钩码 + 弹簧测力计']], value: mode, onChange: (v) => { mode = v; rBox.hidden = v !== 'hh'; sBox.hidden = v !== 'hs'; refit(); upd(); } });
     P.slider(ctrl, { label: '左边钩码个数', min: 1, max: 6, step: 1, value: nL, onInput: (v) => { nL = v; upd(); } });
-    const rBox = document.createElement('div'); rBox.className = 'stack'; ctrl.append(rBox);
+    const rBox = document.createElement('div'); rBox.className = 'stack'; rBox.hidden = mode !== 'hh'; ctrl.append(rBox);
     P.slider(rBox, { label: '右边钩码个数', min: 1, max: 6, step: 1, value: nR, onInput: (v) => { nR = v; upd(); } });
-    const sBox = document.createElement('div'); sBox.className = 'stack'; sBox.hidden = true; ctrl.append(sBox);
+    const sBox = document.createElement('div'); sBox.className = 'stack'; sBox.hidden = mode !== 'hs'; ctrl.append(sBox);
     const sAng = P.slider(sBox, { label: '测力计与竖直方向的夹角', min: -60, max: 60, step: 5, value: ang, fmt: (v) => v + '°', onInput: (v) => { ang = v; upd(); } });
     const fm = P.formula(ctrl); const ro = P.readout(ctrl);
     P.note(ctrl, '拖动钩码改变位置（吸附到格点）。测力计：拖红点换位置，拖下端改方向。力臂是支点到力的作用线的距离，不是到作用点的距离。', true);
@@ -326,10 +331,11 @@ T.demo({
 T.demo({
   id: 'buoy', course: 'pj', title: '浮力与阿基米德原理', kps: ['pj.buoy', 'pj.float', 'pj.lpress'], formula: 'F_{\\text{浮}}=G-F_{\\text{示}}=\\rho_{\\text{液}}gV_{\\text{排}}',
   desc: '物块挂在弹簧测力计下逐渐浸入液体：示数、浮力、液面高度和容器底压强同步变化，右边画出 F–h 图像。',
-  mount(host, ctrl) {
+  cases: [['part', '部分浸入', {}], ['full', '浸没', { h: 10 }], ['float', '漂浮', { mat: 'wd', h: 8 }], ['salt', '换成盐水', { liq: 'salt', h: 10 }]],
+  mount(host, ctrl, init = {}) {
     const MATS = [['al', '铝块', 2.7], ['fe', '铁块', 7.9], ['cu', '铜块', 8.9], ['wd', '木块', 0.6]];
     const LIQ = [['w', '水', 1.0], ['alc', '酒精', 0.8], ['salt', '盐水', 1.2]];
-    let mat = 'al', liq = 'w', h = 4, geom = null;
+    let { mat = 'al', liq = 'w', h = 4 } = init, geom = null, rest = 0, lastH = null; // lastH：暂停时停在哪；没动过就接着往下放
     const A = 5, HB = 8, S = 100, H0 = 12, HC = 24, YB = 35, STR = 4.8, GL = 4.6; // GL：重力的箭头画多长，别的力按比例
     const rho = () => MATS.find((x) => x[0] === mat)[2], rl = () => LIQ.find((x) => x[0] === liq)[2];
     const Gw = () => rho() * A * A * HB / 1000 * G;
@@ -342,7 +348,7 @@ T.demo({
     };
     const st = new P.Stage(host, {
       hit: (px, py, r) => { if (!geom) return null; const { PX, PY, bTop, bBot } = geom; return px > PX(-A / 2) - r && px < PX(A / 2) + r && py > PY(bTop) - r && py < PY(bBot) + r ? { py0: py, h0: h } : null; },
-      move: (hd, x, y, p) => { h = T.clamp(Math.round((hd.h0 + (p.y - hd.py0) / geom.k / .75) * 10) / 10, 0, 12); sh.set(h); upd(); },
+      move: (hd, x, y, p) => { h = T.clamp(Math.round((hd.h0 + (p.y - hd.py0) / geom.k / .75) * 10) / 10, 0, 12); lower.stop(); sh.set(h); upd(); },
       draw: (c, s) => {
         const K = s.c, Lr = split(s, .53), Ar = Lr.A, o = state(), N = '\\,\\text{N}', liqd = LIQ.find((x) => x[0] === liq);
         const k = Math.min(Ar.h / 37.4, Ar.w / 22);
@@ -411,16 +417,22 @@ T.demo({
     });
     P.seg(ctrl, { label: '物块（体积 200 cm³）', options: MATS.map((m) => [m[0], m[1]]), value: mat, onChange: (v) => { mat = v; upd(); } });
     P.seg(ctrl, { label: '液体', options: LIQ.map((m) => [m[0], m[1]]), value: liq, onChange: (v) => { liq = v; upd(); } });
-    const sh = P.slider(ctrl, { label: '浸入深度 h（也可上下拖动物块）', min: 0, max: 12, step: .1, value: h, unit: ' cm', onInput: (v) => { h = v; upd(); } });
+    const lower = P.loop((dt) => { // 每秒放下 1.5 cm，一格 0.1 cm：停在哪里写出来的数都是准的
+      rest += dt * 15; const n = Math.floor(rest); if (!n) return; rest -= n;
+      h = lastH = Math.min(12, Math.round(h * 10 + n) / 10); sh.set(h); upd(); if (h >= 12) return false;
+    });
+    const bar = P.bar(ctrl);
+    P.toggle(bar, lower, '慢慢往下放', { before: () => { if (h !== lastH || h >= 12) { h = 0; sh.set(0); upd(); } rest = 0; } });
+    const sh = P.slider(bar, { label: '浸入深度 h', min: 0, max: 12, step: .1, value: h, unit: ' cm', onInput: (v) => { h = v; lower.stop(); upd(); } });
     const ro = P.readout(ctrl);
-    P.note(ctrl, 'g 取 10 N/kg。物块完全浸没后，再往下放浮力不变；木块的密度比水小，会漂浮，测力计示数变为 0、细线松弛。', true);
+    P.note(ctrl, 'g 取 10 N/kg。可以上下拖动物块。物块完全浸没后，再往下放浮力不变；木块的密度比水小，会漂浮，测力计示数变为 0、细线松弛。', true);
     function upd() {
       const o = state();
       ro.set([['物体重力 G', nf(o.g0) + ' N'], ['测力计示数 F示', nf(o.F) + ' N'], ['浮力 F浮', `${nf(o.fb)} N`], ['排开液体体积 V排', nf(A * A * o.sub, 1) + ' cm³'], ['ρ液gV排', `${nf(o.fb)} N（与 F浮 相等）`], ['液体深度', nf(o.depth) + ' cm'], ['容器底受到的液体压强', nf(rl() * 1000 * G * o.depth / 100, 0) + ' Pa'], ['状态', o.slack ? '漂浮（F浮 = G）' : o.sub >= HB - 1e-9 ? '浸没' : o.sub > 0 ? '部分浸入' : '未浸入']]);
       st.draw();
     }
     upd();
-    return () => st.destroy();
+    return () => { lower.stop(); st.destroy(); };
   },
 });
 
@@ -428,8 +440,13 @@ T.demo({
 T.demo({
   id: 'circuit', course: 'pj', title: '欧姆定律与动态电路', kps: ['pj.ohm', 'pj.dyn', 'pj.series', 'pj.power', 'ph.closed'], formula: 'I=\\frac{U}{R}',
   desc: '串联或并联电路，拖动滑动变阻器的滑片，电表示数实时变化并标出变大变小；右边画出 R₂ 的功率曲线。',
-  mount(host, ctrl) {
-    let mode = 's', U = 6, R1 = 10, R2 = 10, r = 0, vOn = 'R1', trend = {}, geo = null;
+  also: { ph: { title: '闭合电路欧姆定律', formula: 'E=U+Ir', desc: '电源有内阻：路端电压随外电阻变化；看电源的 U–I 图像和外电阻上的最大功率。' } },
+  cases: [['s', '串联', {}], ['p', '并联', { mode: 'p' }], ['v2', '电压表测 R₂', { vOn: 'R2' }],
+    ['emf', '路端电压', { R1: 4, r: 2, R2: 4, gsel: 'u' }, 'ph'], ['pmax', 'R₂ 功率最大', { R1: 4, r: 2, R2: 6 }, 'ph'], ['ppar', '并联', { mode: 'p', R1: 12, R2: 4, r: 1 }, 'ph']],
+  mount(host, ctrl, init = {}) {
+    const hi = init.cid === 'ph'; // 高中：电源写成电动势 E 和内阻 r；初中不出现内阻
+    let { mode = 's', U = 6, R1 = 10, R2 = 10, r = 0, vOn = 'R1', gsel = 'p' } = init, trend = {}, geo = null;
+    const E = hi ? 'E' : 'U';
     const R2max = 20; const ph = [0, 0, 0, 0];
     const calc = (r2 = R2) => {
       if (mode === 's') { const I = U / (R1 + r2 + r); return { I, U1: I * R1, U2: I * r2, P2: I * I * r2 }; }
@@ -459,7 +476,7 @@ T.demo({
           c.fillStyle = K.bg; c.fillRect(cx - 14, y0 - 22, 28, 44);
           c.lineWidth = 2; c.beginPath(); c.moveTo(cx + 7, y0 - 18); c.lineTo(cx + 7, y0 + 18); c.stroke();
           c.lineWidth = 5; c.beginPath(); c.moveTo(cx - 7, y0 - 9); c.lineTo(cx - 7, y0 + 9); c.stroke(); c.lineWidth = 2;
-          P.textPx(c, `U = ${nf(U)} V${r ? `，r = ${nf(r)} Ω` : ''}`, cx, y0 - 34, { align: 'center', size: 14, c: K });
+          P.textPx(c, `${E} = ${nf(U)} V${hi || r ? `，r = ${nf(r)} Ω` : ''}`, cx, y0 - 34, { align: 'center', size: 14, c: K });
         };
         const rheo = (x, y) => {
           resistor(x, y, `R₂ = ${nf(R2)} Ω`);
@@ -480,8 +497,9 @@ T.demo({
           c.fillStyle = K.ink; [xv - ew / 2 - 10, xv + ew / 2 + 10].forEach((xx) => { c.beginPath(); c.arc(xx, y1, 3.5, 0, 7); c.fill(); });
           meter(xv, yv, 'V', nf(vOn === 'R1' ? v.U1 : v.U2) + ' V', true);
           const xm = cx + 30, yc = (y0 + y1) / 2, ri = r ? '+r' : '';
-          s.tag('I', `$I=\\dfrac{U}{R_1+R_2${ri}}${r ? '' : `=\\dfrac{${tn(U)}}{${tn(R1)}+${tn(R2)}}`}${amp(v.I)}$${up('I')}`, { px: [xm, yc - 46], fix: 'c', color: K.amber, size: 19 });
-          s.tag('sum', r ? `$U_1+U_2=U-Ir${val(U - v.I * r)}${V}$` : `$U_1+U_2=${P.add([v.U1, v.U2])}${V}=U$`, { px: [xm, yc + 14], fix: 'c', size: 17 });
+          const ar = trend.I > 0 ? '\\ \\uparrow' : trend.I < 0 ? '\\ \\downarrow' : ''; // 像黑板上那样分两行、等号对齐：一行写不下（竖屏、两位数的电阻）
+          s.tag('I', `$\\begin{aligned}I&=\\dfrac{${E}}{R_1+R_2${ri}}\\\\[2pt]&=\\dfrac{${tn(U)}}{${tn(R1)}+${tn(R2)}${r ? '+' + tn(r) : ''}}${amp(v.I)}${ar}\\end{aligned}$`, { px: [xm, yc - 66], fix: 'c', color: K.amber, size: 19 });
+          s.tag('sum', r ? `$U_1+U_2=${E}-Ir${val(U - v.I * r)}${V}$` : `$U_1+U_2=${P.add([v.U1, v.U2])}${V}=${E}$`, { px: [xm, yc + 14], fix: 'c', size: 17 });
           s.tag('U1', `$U_1=IR_1${val(v.U1)}${V}$${up('U1')}`, { px: [xR1, y1 - eh / 2], dir: 100, gap: 7, color: K.blue, size: 16 });
           s.tag('U2', `$U_2=IR_2${val(v.U2)}${V}$${up('U2')}`, { px: [xR2 + 8, y1 - eh / 2 - 37], dir: 90, gap: 7, color: K.teal, size: 16 });
         } else {
@@ -494,13 +512,21 @@ T.demo({
           meter(x0, (y0 + ym) / 2, 'A', nf(v.I) + ' A'); meter(xA, ym, 'A₁', nf(v.I1) + ' A', true); meter(xA, y1, 'A₂', nf(v.I2) + ' A', true);
           const yv = (y0 + ym) / 2 + 20; c.strokeStyle = K.ink; wire([[xR - ew / 2 - 10, ym], [xR - ew / 2 - 10, yv], [xR + ew / 2 + 10, yv], [xR + ew / 2 + 10, ym]]);
           meter(xR, yv, 'V', nf(v.Up) + ' V', true);
-          const u = r ? 'U_{\\text{并}}' : 'U';
+          const u = hi || !r ? 'U' : 'U_{\\text{并}}'; // 高中的 U 就是路端电压
           s.tag('I', `$I=I_1+I_2=${P.add([v.I1, v.I2])}\\,\\text{A}$${up('I')}`, { px: [cx + 20, y0 + (yv - y0) * .42], fix: 'c', color: K.amber, size: 18 });
           s.tag('I1', `$I_1=\\dfrac{${u}}{R_1}${amp(v.I1)}$${up('I1')}`, { px: [xR, ym + eh / 2 + 26], dir: -90, gap: 4, color: K.blue, size: 16 });
           s.tag('I2', `$I_2=\\dfrac{${u}}{R_2}${amp(v.I2)}$${up('I2')}`, { px: [xR + 8, y1 - eh / 2 - 37], dir: 90, gap: 6, color: K.teal, size: 16 });
         }
         // 图像
-        if (mode === 's') {
+        if (hi && gsel === 'u') { // 电源的 U–I 图像：纵截距 E，斜率 −r，横截距是短路电流
+          const Uo = U - v.I * r, Im = r > 0 ? U / r : Math.max(1, v.I * 2), A_ = '\\,\\text{A}';
+          const ch = chart(c, K, Lr.B, { x0: 0, x1: Im * 1.2, y0: 0, y1: U * 1.3, xl: 'I/\\text{A}', yl: 'U/\\text{V}', title: '电源的 U–I 图像' }), end = r > 0 ? Im : Im * 1.2; // 画到横截距为止，U 不会是负的
+          ch.fn((x) => U - x * r, { color: K.ink, width: 2.6, to: end }); ch.guide(v.I, Uo, K.red); ch.dot(v.I, Uo, K.red);
+          ch.tag('E', `$E=${tn(U)}${V}$`, { pt: [0, U], dir: 40, gap: 8, color: K.ink2, size: 15 });
+          if (r > 0) ch.tag('sc', `短路电流\n$\\dfrac{E}{r}${val(U / r)}${A_}$`, { pt: [U / r, 0], dir: 45, gap: 8, color: K.ink2, size: 15 }); // 图线往左上走，右上角是空的
+          ch.tag('pt', `$I${val(v.I, 3)}${A_}$，$U${val(Uo)}${V}$`, { pt: [v.I, Uo], dir: -40, gap: 9, color: K.red, size: 15 }); // 点的读数先占位，式子能沿着线挪
+          ch.tag('f', `$U=E-Ir$，斜率 $-r=${tn(-r)}$`, { f: (x) => U - x * r, to: end, prefer: .35, side: 1, gap: 10, color: K.ink, size: 16, keep: '$U=E-Ir$' });
+        } else if (mode === 's') {
           const f = (x) => calc(x).P2, ri = r ? '+r' : '', W = '\\,\\text{W}', rb = R1 + r; let pm = 0; for (let i = 0; i <= 200; i++) pm = Math.max(pm, f(R2max * i / 200));
           const ch = chart(c, K, Lr.B, { x0: 0, x1: R2max, y0: 0, y1: pm * 1.4 || 1, xl: 'R_2/\\Omega', yl: 'P_2/\\text{W}', title: 'R₂ 的电功率' });
           if (rb <= R2max) ch.vline(rb);
@@ -525,18 +551,21 @@ T.demo({
       R2 = v; sR2.set(v); upd();
     }
     P.seg(ctrl, { label: '连接方式', options: [['s', '串联'], ['p', '并联']], value: mode, onChange: (v) => { mode = v; if (mode === 'p' && R2 < 1) { R2 = 1; sR2.set(1); } trend = {}; vBox.hidden = v !== 's'; upd(); } });
-    P.slider(ctrl, { label: '电源电压 U', min: 1.5, max: 12, step: 1.5, value: U, unit: ' V', onInput: (v) => { U = v; trend = {}; upd(); } });
+    P.slider(ctrl, { label: hi ? '电动势 E' : '电源电压 U', min: 1.5, max: 12, step: 1.5, value: U, unit: ' V', onInput: (v) => { U = v; trend = {}; upd(); } });
     P.slider(ctrl, { label: '定值电阻 R₁', min: 2, max: 20, step: 1, value: R1, unit: ' Ω', onInput: (v) => { R1 = v; trend = {}; upd(); } });
-    const sR2 = P.slider(ctrl, { label: '变阻器接入电阻 R₂（可拖动滑片）', min: 0, max: R2max, step: .5, value: R2, unit: ' Ω', onInput: (v) => setR2(v) });
-    P.slider(ctrl, { label: '电源内阻 r（初中视为 0）', min: 0, max: 5, step: .5, value: r, unit: ' Ω', onInput: (v) => { r = v; trend = {}; upd(); } });
-    const vBox = document.createElement('div'); ctrl.append(vBox);
+    const sR2 = P.slider(P.bar(ctrl), { label: '滑动变阻器 R₂', min: 0, max: R2max, step: .5, value: R2, unit: ' Ω', onInput: (v) => setR2(v) });
+    if (hi) {
+      P.slider(ctrl, { label: '电源内阻 r', min: 0, max: 5, step: .5, value: r, unit: ' Ω', onInput: (v) => { r = v; trend = {}; upd(); } });
+      P.seg(ctrl, { label: '右边的图像', options: [['p', '随 R₂ 变化'], ['u', '电源的 U–I 图像']], value: gsel, onChange: (v) => { gsel = v; st.draw(); } });
+    }
+    const vBox = document.createElement('div'); vBox.hidden = mode !== 's'; ctrl.append(vBox);
     P.seg(vBox, { label: '电压表接在', options: [['R1', 'R₁ 两端'], ['R2', 'R₂ 两端']], value: vOn, onChange: (v) => { vOn = v; upd(); } });
     const ro = P.readout(ctrl); const why = P.note(ctrl, '', true);
     const ar = (k) => (trend[k] > 0 ? ' <span style="color:var(--red)">↑</span>' : trend[k] < 0 ? ' <span style="color:var(--blue)">↓</span>' : '');
     function upd() {
       const v = calc();
       if (mode === 's') {
-        ro.set([['电流 I（电流表）', nf(v.I, 3) + ' A' + ar('I')], ['R₁ 两端电压 U₁', nf(v.U1) + ' V' + ar('U1')], ['R₂ 两端电压 U₂', nf(v.U2) + ' V' + ar('U2')], ['R₂ 的电功率 P₂', nf(v.P2, 3) + ' W' + ar('P2')]]);
+        ro.set([['电流 I（电流表）', nf(v.I, 3) + ' A' + ar('I')], ['R₁ 两端电压 U₁', nf(v.U1) + ' V' + ar('U1')], ['R₂ 两端电压 U₂', nf(v.U2) + ' V' + ar('U2')], ...(hi ? [['路端电压 U = E − Ir', nf(U - v.I * r) + ' V']] : []), ['R₂ 的电功率 P₂', nf(v.P2, 3) + ' W' + ar('P2')]]);
         why.innerHTML = trend.R2 ? (trend.R2 > 0 ? '滑片右移 → R₂ 变大 → 总电阻变大 → I = U/R总 变小 → U₁ = IR₁ 变小 → U₂ = U − U₁ 变大。' : '滑片左移 → R₂ 变小 → 总电阻变小 → I 变大 → U₁ 变大 → U₂ 变小。') + (r ? '（有内阻时路端电压也随之变化）' : '') : '拖动滑片（或 R₂ 滑块），示数旁的箭头会标出变大↑还是变小↓。';
       } else {
         ro.set([['干路电流 I', nf(v.I, 3) + ' A' + ar('I')], ['R₁ 支路 I₁', nf(v.I1, 3) + ' A' + ar('I1')], ['R₂ 支路 I₂', nf(v.I2, 3) + ' A' + ar('I2')], ['并联部分电压', nf(v.Up) + ' V' + ar('Up')], ['R₂ 的电功率 P₂', nf(v.P2, 3) + ' W' + ar('P2')]]);
@@ -553,12 +582,14 @@ T.demo({
 T.demo({
   id: 'proj', course: 'ph', title: '平抛运动', kps: ['ph.proj', 'ph.oblique'], formula: 'x=v_0t,\\quad y=\\tfrac12gt^2',
   desc: '频闪照片式的平抛：水平匀速、竖直自由落体；速度偏角 θ 与位移偏角 α 满足 tanθ = 2tanα；也可从斜面顶端平抛，找离斜面最远点。',
-  mount(host, ctrl) {
-    let mode = 'g', v0 = 6, H = 20, al = 37, dtS = 0.2, vec = true, proj = true, tNow = 1.2;
+  cases: [['ground', '从高处平抛', {}], ['slope', '落到斜面上', { mode: 'i', tNow: 99 }], ['far', '离斜面最远', { mode: 'i', al: 45, v0: 10, tNow: 1 }]],
+  mount(host, ctrl, init = {}) {
+    let { mode = 'g', v0 = 6, H = 20, al = 37, dtS = 0.2, vec = true, proj = true, tNow = 1.2 } = init;
     const geo = () => {
       if (mode === 'g') return { tE: Math.sqrt(2 * H / G), H0: H };
       const ta = Math.tan(al * D2R), tE = 2 * v0 * ta / G, drop = .5 * G * tE * tE; return { tE, H0: drop * 1.3, ta };
     };
+    tNow = Math.min(tNow, geo().tE); // 99：停在落地（落到斜面上）的那一刻
     const pos = (t, g0) => [v0 * t, g0.H0 - .5 * G * t * t];
     const st = new P.Stage(host, {
       zoom: true, pan: true,
@@ -585,6 +616,7 @@ T.demo({
           s.dot(x, y, { r: 6.5, hollow: true, color: K.ink2 });
         }
         const [bx, by] = pos(t, g0), vs = Math.min(.19 * s.h / s.sy, .15 * span) / Math.max(v0, G * g0.tE), vy = G * t; // 落地时的速度箭头也画得下
+        if (vec && t > .02 && (mode === 'g' || t > g0.tE - .01)) s.tag('tan', `$\\begin{aligned}\\tan\\theta&=\\dfrac{v_y}{v_0}${val(vy / v0)}\\\\[11pt]\\tan\\alpha&=\\dfrac yx${val(vy / v0 / 2)}\\\\[11pt]\\tan\\theta&=2\\tan\\alpha\\end{aligned}$`, { px: [s.w - 90, 84], center: true, gap: 0, size: 16 }); // 右上角这一块先占好，别的字绕开它
         if (proj) { s.seg(bx, by, bx, g0.H0, { color: K.blue, width: 1, dash: [3, 4] }); s.seg(bx, by, 0, by, { color: K.red, width: 1, dash: [3, 4] }); }
         // 位移：水平 x、竖直 y 的尺寸线
         const yT = YH - 24, xL = X0 - (mode === 'g' ? 40 : 18), wx = s.X(bx) - X0, wy = s.Y(by) - YH; // 太短就不标了，字会挤在一起
@@ -597,7 +629,7 @@ T.demo({
         if (mode === 'g') {
           const yB = s.Y(0) + 22; ext(X0, s.Y(0), X0, yB, K.ink2); ext(s.X(xE), s.Y(0), s.X(xE), yB, K.ink2); P.dimPx(c, X0, yB, s.X(xE), yB, { color: K.ink2 });
           s.tag('R', `水平射程 $v_0\\sqrt{2H/g}${val(xE)}${m}$`, { ppx: [[X0, yB], [s.X(xE), yB]], prefer: .5, side: -1, gap: 2, color: K.ink2, size: 16 });
-          s.tag('H', `$H${val(H)}${m}$`, { ppx: [[X0, YH], [X0, s.Y(0)]], prefer: .94, side: 1, gap: 8, color: K.ink2, size: 16, keep: `$H${val(H)}${m}$` });
+          s.tag('H', `$H${val(H)}${m}$`, { ppx: [[X0, YH], [X0, s.Y(0)]], prefer: .94, side: -1, gap: 30, color: K.ink2, size: 16, keep: `$H${val(H)}${m}$` }); // 写在高台左边，不和落点的字挤
           s.tag('E', `落地 $t=\\sqrt{2H/g}${val(g0.tE)}\\,\\text{s}$`, { at: [xE, 0], dir: 30, gap: 10, color: K.ink2, size: 16 });
         } else {
           const tm = g0.tE / 2, M = pos(tm, g0), d = [Math.cos(al * D2R), -Math.sin(al * D2R)], sa = -d[1], ca = d[0];
@@ -620,7 +652,6 @@ T.demo({
             s.tag('v', `$v${val(Math.hypot(v0, vy))}${ms}$`, { at: tip, dir: -th / D2R, gap: 8, rings: 3, keep: '$v$' });
             arc(px, py, 24, th, K.ink); s.tag('th', `$\\theta=${deg(th)}$`, { px: [px + 24 * Math.cos(th / 2), py + 24 * Math.sin(th / 2)], dir: -th / 2 / D2R, gap: 3, rings: 4, size: 15, keep: '$\\theta$' });
             if (Math.hypot(wx, wy) > 60 && (mode === 'g' || t > g0.tE - .01)) { arc(X0, YH, 34, a2, K.amber); s.tag('a2', mode === 'g' ? `$\\alpha=${deg(a2)}$` : '位移沿斜面', { px: [X0 + 34 * Math.cos(a2 / 2), YH + 34 * Math.sin(a2 / 2)], dir: -a2 / 2 / D2R, gap: 3, color: K.amber, size: 15, keep: mode === 'g' ? '$\\alpha$' : '' }); }
-            if (mode === 'g' || t > g0.tE - .01) s.tag('tan', `$\\begin{aligned}\\tan\\theta&=\\dfrac{v_y}{v_0}${val(vy / v0)}\\\\[11pt]\\tan\\alpha&=\\dfrac yx${val(vy / v0 / 2)}\\\\[11pt]\\tan\\theta&=2\\tan\\alpha\\end{aligned}$`, { px: [s.w - 90, 84], center: true, gap: 0, size: 16 });
           }
         }
         s.tag('tr', `$y=\\dfrac{g}{2v_0^2}x^2${val(G / (2 * v0 * v0), 3)}x^2$`, { fn: curve, from: 0, to: xE, prefer: mode === 'g' ? .84 : .8, side: 1, gap: 10, color: K.ink2, size: 16 });
@@ -634,14 +665,14 @@ T.demo({
     function refit() {
       const g0 = geo(); const xr = v0 * g0.tE;
       const xmax = mode === 'g' ? xr * 1.22 + 1 : xr * 1.42, ymax = g0.H0 * 1.1, span = Math.max(xmax, ymax);
-      st.setView(-span * .26, xmax, mode === 'g' ? -g0.H0 * .3 : -span * .06, ymax + span * .04);
+      st.setView(-span * .26, xmax, mode === 'g' ? -g0.H0 * .3 : -span * .06, ymax + span * .04, true); // 正在和原来的轨迹对比时，视野不动
       pl.setMax(); upd();
     }
     P.seg(ctrl, { label: '情形', options: [['g', '从高处平抛落地'], ['i', '从斜面顶端平抛']], value: mode, onChange: (v) => { mode = v; hBox.hidden = v !== 'g'; aBox.hidden = v !== 'i'; refit(); } });
     P.slider(ctrl, { label: '初速度 v₀', min: 1, max: 20, step: .5, value: v0, unit: ' m/s', onInput: (v) => { v0 = v; refit(); } });
-    const hBox = document.createElement('div'); ctrl.append(hBox);
+    const hBox = document.createElement('div'); hBox.hidden = mode !== 'g'; ctrl.append(hBox);
     P.slider(hBox, { label: '抛出点高度 H', min: 1, max: 45, step: 1, value: H, unit: ' m', onInput: (v) => { H = v; refit(); } });
-    const aBox = document.createElement('div'); aBox.hidden = true; ctrl.append(aBox);
+    const aBox = document.createElement('div'); aBox.hidden = mode !== 'i'; ctrl.append(aBox);
     P.slider(aBox, { label: '斜面倾角 α', min: 15, max: 60, step: 1, value: al, fmt: (v) => v + '°', onInput: (v) => { al = v; refit(); } });
     P.seg(ctrl, { label: '频闪间隔', options: [[0.1, '0.1 s'], [0.2, '0.2 s'], [0.5, '0.5 s']], value: dtS, onChange: (v) => { dtS = v; st.draw(); } });
     const pl = player(ctrl, { t0: tNow, max: () => geo().tE, speed: () => .6, onChange: (t) => { tNow = t; upd(); } });
@@ -665,10 +696,22 @@ T.demo({
 T.demo({
   id: 'magnet', course: 'ph', title: '带电粒子在磁场中的运动', kps: ['ph.mfly', 'ph.combo'], formula: 'qvB=m\\frac{v^2}{r},\\quad r=\\frac{mv}{qB},\\quad T=\\frac{2\\pi m}{qB}',
   desc: '选磁场边界（全空间、单边界、条形、圆形），拖动入射点和速度方向；用“旋转圆”“放缩圆”找临界轨迹。',
-  mount(host, ctrl) {
-    let region = 'half', into = true, pos = true, v = 4, B = 1, d = 4, Rc = 3, fam = 'one';
+  cases: [['half', '单边界', {}], ['all', '全空间', { region: 'all' }], ['strip', '条形磁场', { region: 'strip' }], ['circle', '圆形磁场', { region: 'circle' }], ['rot', '旋转圆', { fam: 'rot' }], ['scale', '放缩圆', { region: 'strip', fam: 'scale' }]],
+  mount(host, ctrl, init = {}) {
+    let { region = 'half', into = true, pos = true, v = 4, B = 1, d = 4, Rc = 3, fam = 'one' } = init, fly = -1; // fly：发射出去的粒子走了多远，-1：没在飞
     const PRE = { all: [[0, -2], 0], half: [[0, -3], 60], strip: [[0, -2], 30], circle: [[-7, 0], 0] };
-    let S = [...PRE.half[0]], phi = PRE.half[1];
+    let S = init.S || [...PRE[region][0]], phi = init.phi ?? PRE[region][1];
+    const plen = (pts) => { let L = 0; for (let i = 1; i < pts.length; i++) L += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); return L; };
+    const along = (pts, L) => { // 沿轨迹走 L 到哪里，和走过的那一段
+      for (let i = 1, acc = 0; i < pts.length; i++) {
+        const [a, b] = [pts[i - 1], pts[i]], l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        if (acc + l >= L) { const k = l ? (L - acc) / l : 0, q = [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k]; return { q, done: [...pts.slice(0, i), q] }; }
+        acc += l;
+      }
+      return null;
+    };
+    const shoot = P.loop((dt) => { fly += dt * v * 1.2; st.draw(); });
+    const land = () => { fly = -1; shoot.stop(); };
     const inField = (x, y) => region === 'all' || (region === 'half' && x > 0) || (region === 'strip' && x > 0 && x < d) || (region === 'circle' && x * x + y * y < Rc * Rc);
     const rad = () => v / B, wdir = () => (pos ? 1 : -1) * (into ? 1 : -1);
     function trace(sx, sy, angDeg, r) { // 场内走圆弧、场外走直线；过边界那一步二分到边界上，圆心角和时间才准
@@ -689,7 +732,7 @@ T.demo({
       return { pts, entry, exit, arc, w };
     }
     const st = new P.Stage(host, {
-      zoom: true, pan: true,
+      zoom: true, pan: true, onGrab: () => land(),
       hit: (px, py, r) => {
         const tip = [S[0] + 2.2 * Math.cos(phi * D2R), S[1] + 2.2 * Math.sin(phi * D2R)];
         if (Math.hypot(st.X(tip[0]) - px, st.Y(tip[1]) - py) < r + 4) return 'dir';
@@ -721,7 +764,14 @@ T.demo({
         if (fam === 'rot') for (let k = -12; k <= 12; k++) if (k) s.path(trace(S[0], S[1], phi + k * 7.5, r).pts, { color: K.ink3, width: 1.1, alpha: .6 });
         if (fam === 'scale') [.25, .5, .75, 1.25, 1.5, 2, 3].forEach((m) => s.path(trace(S[0], S[1], phi, r * m).pts, { color: K.ink3, width: 1.1, alpha: .6 }));
         const tr = trace(S[0], S[1], phi, r), dir = [Math.cos(phi * D2R), Math.sin(phi * D2R)], blue = { color: K.blue, width: 1.3, dash: [5, 4] };
-        s.path(tr.pts, { color: K.red, width: 2.8 });
+        let run = null; // 粒子飞到哪里，轨迹就描到哪里；飞出画面（全空间里转完一圈接着转）就停
+        if (fly >= 0) {
+          const L = plen(tr.pts); if (region === 'all' && L > 0) fly %= L;
+          run = along(tr.pts, fly);
+          if (!run || run.q[0] < s.xmin - 1 || run.q[0] > s.xmax + 1 || run.q[1] < s.ymin - 1 || run.q[1] > s.ymax + 1) { run = null; land(); }
+        }
+        s.path(tr.pts, { color: K.red, width: 2.8, alpha: run ? .22 : 1 });
+        if (run) s.path(run.done, { color: K.red, width: 2.8 });
         // 磁场和边界
         const Bt = `$B${val(B)}$，${into ? '垂直纸面向里' : '垂直纸面向外'}`, Bo = { color: K.ink2, size: 16, keep: Bt };
         if (region === 'circle') { // 半径 R 画在轨迹让开的那一侧
@@ -755,17 +805,19 @@ T.demo({
             else { const n = [-tr.w * dir[1], tr.w * dir[0]], far = [S[0] + n[0] * 30, S[1] + n[1] * 30]; s.seg(S[0], S[1], ...far, { color: K.blue, width: 1.2, dash: [2, 5] }); s.tag('loc', '圆心都在这条直线上', { path: [S, far], prefer: .7, color: K.blue, size: 15, opt: true }); }
           }
         }
+        if (run) s.dot(run.q[0], run.q[1], { r: 7, color: K.red });
       },
     });
     st.setView(-10, 10, -7, 7);
-    P.seg(ctrl, { label: '磁场区域', options: [['all', '全空间'], ['half', '单边界'], ['strip', '条形'], ['circle', '圆形']], value: region, onChange: (vv) => { region = vv; S = [...PRE[vv][0]]; phi = PRE[vv][1]; dBox.hidden = vv !== 'strip'; cBox.hidden = vv !== 'circle'; upd(); } });
-    P.seg(ctrl, { label: '磁场方向', options: [['in', '垂直纸面向里 ×'], ['out', '向外 •']], value: 'in', onChange: (vv) => { into = vv === 'in'; upd(); } });
-    P.seg(ctrl, { label: '粒子电性', options: [['p', '正电荷'], ['n', '负电荷']], value: 'p', onChange: (vv) => { pos = vv === 'p'; upd(); } });
+    P.toggle(P.bar(ctrl), shoot, '发射粒子', { before: () => { if (fly < 0) fly = 0; } });
+    P.seg(ctrl, { label: '磁场区域', options: [['all', '全空间'], ['half', '单边界'], ['strip', '条形'], ['circle', '圆形']], value: region, onChange: (vv) => { region = vv; S = [...PRE[vv][0]]; phi = PRE[vv][1]; dBox.hidden = vv !== 'strip'; cBox.hidden = vv !== 'circle'; land(); upd(); } });
+    P.seg(ctrl, { label: '磁场方向', options: [['in', '垂直纸面向里 ×'], ['out', '向外 •']], value: into ? 'in' : 'out', onChange: (vv) => { into = vv === 'in'; upd(); } });
+    P.seg(ctrl, { label: '粒子电性', options: [['p', '正电荷'], ['n', '负电荷']], value: pos ? 'p' : 'n', onChange: (vv) => { pos = vv === 'p'; upd(); } });
     P.slider(ctrl, { label: '速度 v', min: 1, max: 10, step: .5, value: v, onInput: (vv) => { v = vv; upd(); } });
     P.slider(ctrl, { label: '磁感应强度 B', min: .5, max: 3, step: .1, value: B, onInput: (vv) => { B = vv; upd(); } });
-    const dBox = document.createElement('div'); dBox.hidden = true; ctrl.append(dBox);
+    const dBox = document.createElement('div'); dBox.hidden = region !== 'strip'; ctrl.append(dBox);
     P.slider(dBox, { label: '磁场宽度 d', min: 1, max: 8, step: .5, value: d, onInput: (vv) => { d = vv; upd(); } });
-    const cBox = document.createElement('div'); cBox.hidden = true; ctrl.append(cBox);
+    const cBox = document.createElement('div'); cBox.hidden = region !== 'circle'; ctrl.append(cBox);
     P.slider(cBox, { label: '圆形区域半径 R', min: 1, max: 6, step: .5, value: Rc, onInput: (vv) => { Rc = vv; upd(); } });
     P.seg(ctrl, { label: '轨迹', options: [['one', '单个粒子'], ['rot', '旋转圆'], ['scale', '放缩圆']], value: fam, onChange: (vv) => { fam = vv; upd(); } });
     const ro = P.readout(ctrl);
@@ -776,7 +828,7 @@ T.demo({
       st.draw();
     }
     upd();
-    return () => st.destroy();
+    return () => { shoot.stop(); st.destroy(); };
   },
 });
 
@@ -817,8 +869,10 @@ function simBoard(o) { // 每行：时刻、物块的位移和速度、木板的
 T.demo({
   id: 'belt', course: 'ph', title: '传送带与板块模型', kps: ['ph.belt', 'ph.board', 'ph.n2', 'ph.graph'], formula: 'Q=f\\cdot\\Delta x_{\\text{相对}}',
   desc: '水平、倾斜传送带和板块模型：自动判断摩擦力方向和能否共速，同步画 v–t 图像，阴影面积就是相对滑动的距离。',
-  mount(host, ctrl) {
-    let mode = 'h', u = 4, v0 = 0, mu = .4, L = 8, th = 30, start = 'b', M = 2, vb0 = 6, mu1 = .4, mu2 = .1, LB = 6, tNow = .5, sim = null;
+  cases: [['h', '水平传送带', {}], ['back', '反向滑上', { v0: -6 }], ['up', '倾斜·向上', { mode: 'i', mu: .8 }], ['down', '倾斜·向下', { mode: 'i', start: 't', u: -4 }],
+    ['same', '板块·共速', { mode: 'b' }], ['slide', '滑离木板', { mode: 'b', LB: 3 }], ['smooth', '地面光滑', { mode: 'b', mu2: 0 }]],
+  mount(host, ctrl, init = {}) {
+    let { mode = 'h', u = 4, v0 = 0, mu = .4, L = 8, th = 30, start = 'b', M = 2, vb0 = 6, mu1 = .4, mu2 = .1, LB = 6, tNow = .5 } = init, sim = null;
     const m = 1;
     const run = () => {
       if (mode === 'b') sim = { board: true, ...simBoard({ m, M, v0: vb0, mu1, mu2, L: LB }) };
@@ -945,8 +999,8 @@ T.demo({
     const typical = (U, MU) => { u = U; mu = MU; v0 = 0; uS.set(U); vS.set(0); muS.set(MU); reset(); }; // 换模型时摆成这一类题最常见的样子
     const incl0 = () => (start === 'b' ? typical(4, .8) : typical(-4, .4));
     P.seg(ctrl, { label: '模型', options: [['h', '水平传送带'], ['i', '倾斜传送带'], ['b', '板块']], value: mode, onChange: (vv) => { mode = vv; beltBox.hidden = vv === 'b'; boardBox.hidden = vv !== 'b'; incBox.hidden = vv !== 'i'; if (vv === 'h') typical(4, .4); else if (vv === 'i') incl0(); else reset(); } });
-    const beltBox = document.createElement('div'); beltBox.className = 'stack'; ctrl.append(beltBox);
-    const incBox = document.createElement('div'); incBox.className = 'stack'; incBox.hidden = true;
+    const beltBox = document.createElement('div'); beltBox.className = 'stack'; beltBox.hidden = mode === 'b'; ctrl.append(beltBox);
+    const incBox = document.createElement('div'); incBox.className = 'stack'; incBox.hidden = mode !== 'i';
     const uS = P.slider(beltBox, { label: '传送带速度 u（正：向右 / 沿斜面向上）', min: -6, max: 6, step: .5, value: u, unit: ' m/s', onInput: (vv) => { u = vv; reset(); } });
     const vS = P.slider(beltBox, { label: '物块初速度 v₀', min: -6, max: 6, step: .5, value: v0, unit: ' m/s', onInput: (vv) => { v0 = vv; reset(); } });
     beltBox.append(incBox);
@@ -954,7 +1008,7 @@ T.demo({
     P.slider(incBox, { label: '倾角 θ', min: 10, max: 45, step: 1, value: th, fmt: (vv) => vv + '°', onInput: (vv) => { th = vv; reset(); } });
     const muS = P.slider(beltBox, { label: '动摩擦因数 μ', min: .1, max: 1, step: .05, value: mu, onInput: (vv) => { mu = vv; reset(); } });
     P.slider(beltBox, { label: '传送带长度 L', min: 2, max: 16, step: 1, value: L, unit: ' m', onInput: (vv) => { L = vv; reset(); } });
-    const boardBox = document.createElement('div'); boardBox.className = 'stack'; boardBox.hidden = true; ctrl.append(boardBox);
+    const boardBox = document.createElement('div'); boardBox.className = 'stack'; boardBox.hidden = mode !== 'b'; ctrl.append(boardBox);
     P.slider(boardBox, { label: '木板质量 M（物块 m = 1 kg）', min: .5, max: 4, step: .5, value: M, unit: ' kg', onInput: (vv) => { M = vv; reset(); } });
     P.slider(boardBox, { label: '物块初速度 v₀', min: 1, max: 8, step: .5, value: vb0, unit: ' m/s', onInput: (vv) => { vb0 = vv; reset(); } });
     P.slider(boardBox, { label: '物块与木板 μ₁', min: .1, max: .6, step: .05, value: mu1, onInput: (vv) => { mu1 = vv; reset(); } });
@@ -985,8 +1039,9 @@ T.demo({
 T.demo({
   id: 'wave', course: 'ph', title: '机械波：波形图与振动图', kps: ['ph.wave', 'ph.wavex', 'ph.shm'], formula: 'v=\\frac{\\lambda}{T}=\\lambda f',
   desc: '上面是某一时刻的波形（一串质点），下面是质点 P 的振动图像；判断质点振动方向与波的传播方向。',
-  mount(host, ctrl) {
-    let A = 5, lam = 4, Tp = 2, dir = 1, xp = 2.5, tNow = 0, ghost = false, C1 = null;
+  cases: [['right', '向右传播', {}], ['left', '向左传播', { dir: -1 }], ['quarter', 'T/4 后的波形', { ghost: true }]],
+  mount(host, ctrl, init = {}) {
+    let { A = 5, lam = 4, Tp = 2, dir = 1, xp = 2.5, tNow = 0, ghost = false } = init, C1 = null;
     const y = (x, t) => A * Math.sin(2 * Math.PI * (x / lam - dir * t / Tp));
     const vy = (x, t) => -dir * (2 * Math.PI / Tp) * A * Math.cos(2 * Math.PI * (x / lam - dir * t / Tp));
     const mod = (a, n) => ((a % n) + n) % n, cm = '\\,\\text{cm}', wTex = () => piTex(4, Math.round(2 * Tp)) + ' t'; // ωt；λ、T、x 都是 0.5 的整数倍，系数能写成 π 的分数
@@ -1032,7 +1087,7 @@ T.demo({
     P.slider(ctrl, { label: '周期 T', min: .5, max: 4, step: .5, value: Tp, unit: ' s', onInput: (v) => { Tp = v; pl.setMax(); upd(); } });
     P.seg(ctrl, { label: '传播方向', options: [[1, '沿 x 轴正方向 →'], [-1, '← 沿 x 轴负方向']], value: dir, onChange: (v) => { dir = v; upd(); } });
     const sx = P.slider(ctrl, { label: '质点 P 的位置（可拖动）', min: 0, max: 12, step: .5, value: xp, unit: ' m', onInput: (v) => { xp = v; upd(); } });
-    const pl = player(ctrl, { max: () => 2 * Tp, wrap: true, speed: () => .5, onChange: (t) => { tNow = t; upd(); }, extra: [['+T/4', () => pl.set(tNow + Tp / 4)]] });
+    const pl = player(ctrl, { t0: tNow, max: () => 2 * Tp, wrap: true, speed: () => .5, onChange: (t) => { tNow = t; upd(); }, extra: [['+T/4', () => pl.set(tNow + Tp / 4)]] });
     P.check(ctrl, { label: '画出 T/4 后的波形（虚线）', value: ghost, onChange: (v) => { ghost = v; st.draw(); } });
     const ro = P.readout(ctrl);
     P.note(ctrl, '同侧法：在波形图上，表示传播方向的箭头和表示质点振动方向的箭头画在波形的同一侧。也可以用“上下坡”：沿传播方向看，上坡的质点向下振，下坡的向上振。', true);
@@ -1050,8 +1105,9 @@ T.demo({
 T.demo({
   id: 'rod', course: 'ph', title: '导体棒切割磁感线', kps: ['ph.rod', 'ph.faraday', 'ph.lenz', 'ph.ampere'], formula: 'E=BLv,\\quad I=\\frac{BLv}{R},\\quad F_{\\text{安}}=\\frac{B^2L^2v}{R}',
   desc: '光滑导轨上的导体棒：给初速度或用恒力拉动，看电流方向（右手定则）、安培力（阻碍相对运动）以及 v–t、I–t、a–t 图像。',
-  mount(host, ctrl) {
-    let mode = 'v', B = 1, Lr = 1, R = 2, m = .5, v0 = 6, F = 2, into = true, gsel = 'v', tNow = 1, CH = null;
+  cases: [['v', '给初速度', {}], ['F', '恒力拉动', { mode: 'F' }], ['q', '由 I–t 图求电荷量', { gsel: 'i', tNow: 3 }]],
+  mount(host, ctrl, init = {}) {
+    let { mode = 'v', B = 1, Lr = 1, R = 2, m = .5, v0 = 6, F = 2, into = true, gsel = 'v', tNow = 1 } = init, CH = null;
     const tau = () => m * R / (B * B * Lr * Lr), vm = () => F * R / (B * B * Lr * Lr);
     const vAt = (t) => (mode === 'v' ? v0 * Math.exp(-t / tau()) : vm() * (1 - Math.exp(-t / tau())));
     const xAt = (t) => (mode === 'v' ? v0 * tau() * (1 - Math.exp(-t / tau())) : vm() * (t - tau() * (1 - Math.exp(-t / tau()))));
@@ -1117,11 +1173,11 @@ T.demo({
     P.slider(ctrl, { label: '导轨间距 L', min: .5, max: 1.5, step: .1, value: Lr, unit: ' m', onInput: (vv) => { Lr = vv; reset(); } });
     P.slider(ctrl, { label: '电阻 R', min: .5, max: 5, step: .5, value: R, unit: ' Ω', onInput: (vv) => { R = vv; reset(); } });
     P.slider(ctrl, { label: '导体棒质量 m', min: .1, max: 2, step: .1, value: m, unit: ' kg', onInput: (vv) => { m = vv; reset(); } });
-    const vBox = document.createElement('div'); ctrl.append(vBox);
+    const vBox = document.createElement('div'); vBox.hidden = mode !== 'v'; ctrl.append(vBox);
     P.slider(vBox, { label: '初速度 v₀', min: 1, max: 10, step: .5, value: v0, unit: ' m/s', onInput: (vv) => { v0 = vv; reset(); } });
-    const fBox = document.createElement('div'); fBox.hidden = true; ctrl.append(fBox);
+    const fBox = document.createElement('div'); fBox.hidden = mode !== 'F'; ctrl.append(fBox);
     P.slider(fBox, { label: '拉力 F', min: .5, max: 5, step: .5, value: F, unit: ' N', onInput: (vv) => { F = vv; reset(); } });
-    P.seg(ctrl, { label: '磁场方向', options: [['in', '垂直纸面向里 ×'], ['out', '向外 •']], value: 'in', onChange: (vv) => { into = vv === 'in'; st.draw(); } });
+    P.seg(ctrl, { label: '磁场方向', options: [['in', '垂直纸面向里 ×'], ['out', '向外 •']], value: into ? 'in' : 'out', onChange: (vv) => { into = vv === 'in'; st.draw(); } });
     P.seg(ctrl, { label: '图像', options: [['v', 'v–t'], ['i', 'I–t'], ['a', 'a–t']], value: gsel, onChange: (vv) => { gsel = vv; st.draw(); } });
     const pl = player(ctrl, { t0: tNow, max: tEnd, speed: () => tEnd() / 6, onChange: (t) => { tNow = t; upd(); } });
     const ro = P.readout(ctrl);

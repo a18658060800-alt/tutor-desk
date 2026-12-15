@@ -38,7 +38,9 @@ const runApp = (f) => vm.runInContext(fs.readFileSync(path.join(APP, f), 'utf8')
 for (const f of ['vendor/katex/katex.min.js', 'js/core.js', 'js/store.js', 'js/kb.js', 'js/v-home.js', 'js/v-students.js']) runApp(f);
 const T = ctx.T, S = T.store, KB = T.KB;
 for (const f of ['js/v-lessons.js', 'js/plot.js', 'js/demos-math.js', 'js/demos-phys.js']) { try { runApp(f); } catch { /* 只用到名单和备课指令，加载不了也不影响 */ } }
-const DEMOS = ((T.DEMOS && T.DEMOS.length) ? T.DEMOS : scrapeDemos()).map((d) => ({ id: d.id, course: d.course, title: d.title, kps: d.kps || [], desc: d.desc || '' }));
+const DEMOS = ((T.DEMOS && T.DEMOS.length) ? T.DEMOS : scrapeDemos()).map((d) => ({ id: d.id, course: d.course, title: d.title, kps: d.kps || [], desc: d.desc || '', also: d.also || {}, cases: (d.cases || []).map(([id, name, , c]) => ({ id, name, course: c || d.course })) }));
+const demoIn = (d, cid) => (d.course === cid ? d : d.also[cid] ? { ...d, ...d.also[cid] } : null); // 同一个演示可以放进两门课，名字和情形各不相同
+const demoName = (b, cid) => { const d = DEMOS.find((x) => x.id === b.demo), c = d && d.cases.find((x) => x.id === b.case); return d ? (demoIn(d, cid) || d).title + (c ? ' · ' + c.name : '') : '?'; };
 function scrapeDemos() {
   const out = [];
   for (const f of ['demos-math.js', 'demos-phys.js']) {
@@ -353,7 +355,13 @@ function checkLesson(l, errs, warns) {
       if (b.qids.length && !QBLOCK.has(b.type)) warns.push(`${at} 是“${BTYPES.get(b.type)}”，放题目的环节一般用 example / practice / quiz / homework`);
       const dup = b.qids.filter((x, j) => b.qids.indexOf(x) !== j); if (dup.length) errs.push(`${at} 题目重复：${dup.join('、')}`);
     }
-    if (b.demo && !DEMOS.some((d) => d.id === b.demo)) errs.push(`${at} 演示 “${b.demo}” 不存在（node tools/td.mjs demos 看全部）`);
+    const D = b.demo && DEMOS.find((d) => d.id === b.demo);
+    if (b.demo && !D) errs.push(`${at} 演示 “${b.demo}” 不存在（node tools/td.mjs demos 看全部）`);
+    const C = D && b.case && D.cases.find((c) => c.id === b.case);
+    if (D && b.case && D.cases.length && !C) errs.push(`${at} 演示 ${b.demo} 没有情形 “${b.case}”，可选：${D.cases.map((c) => c.id).join(' / ')}`);
+    if (C && KB.course(l.course) && C.course !== l.course && demoIn(D, l.course)) warns.push(`${at} 情形 ${b.case}（${C.name}）是${courseName(C.course)}的，这节课是${courseName(l.course)}，打开会是${courseName(C.course)}的样子`);
+    if (D && KB.course(l.course) && !demoIn(D, l.course)) warns.push(`${at} 演示 ${b.demo} 是${courseName(D.course)}的，这节课是${courseName(l.course)}`);
+    if (b.case && !b.demo) warns.push(`${at} 填了 case 却没填 demo`);
     if (b.type === 'demo' && !b.demo) warns.push(`${at} 是演示环节，但没选 demo`);
     texCheck(b.body, `${at} body`, errs, warns);
   });
@@ -399,7 +407,7 @@ const HELP = `数理家教台 · 电脑端工具（数据目录：${rel(DATA)}�
             --origin paper|local|AI|manual|pending  --exclude-student 学生（排除他做过的题）
   show-question <题id...> [--json]
   kb [课程] [--search 关键词]        知识点体系（id 用于 kps、weak）
-  demos [课程]                      互动演示（id 用于演示环节的 demo）
+  demos [课程]                      互动演示和典型情形（演示环节填 demo；想一打开就是某种情形，再填 case）
   pending-text [--limit N]          待转文字的试卷截图（列出图片路径和要填的字段）
 
 写入（参数是 JSON 文件路径，或 - 从标准输入读；先校验公式、知识点、引用，有错不写）
@@ -471,7 +479,15 @@ function kb([cid], opt) {
 }
 
 function demos([cid]) {
-  for (const d of DEMOS.filter((x) => !cid || x.course === cid)) say(`${d.id.padEnd(10)} ${courseName(d.course)} · ${d.title}${d.kps.length ? ` · ${kpNames(d.kps)}` : ''}${d.desc ? `\n           ${d.desc}` : ''}`);
+  if (cid && !KB.course(cid)) die(`没有课程 ${cid}，可选 ${KB.courses.map((x) => x.id).join(' / ')}`);
+  for (const c of KB.courses.filter((x) => !cid || x.id === cid)) {
+    const list = DEMOS.filter((d) => demoIn(d, c.id)); if (!list.length) continue;
+    say(`\n【${c.name}】`);
+    for (const d of list) {
+      const f = demoIn(d, c.id), kps = d.kps.filter((k) => k.startsWith(c.id + '.')), cs = d.cases.filter((x) => x.course === c.id);
+      say(`${d.id.padEnd(10)} ${f.title}${d.course !== c.id ? `（同一个演示也在${courseName(d.course)}）` : ''}${kps.length ? ` · ${kpNames(kps)}` : ''}${f.desc ? `\n           ${f.desc}` : ''}${cs.length > 1 ? `\n           case：${cs.map((x) => `${x.id} ${x.name}`).join('，')}` : ''}`);
+    }
+  }
 }
 
 function students(pos, opt) {
@@ -527,7 +543,7 @@ function showLesson([id], opt) {
   say(`学生：${s ? `${s.name}（${s.grade}）` : '未指定'} · ${courseName(l.course)}${s && T.versionOf(s, l.course) ? `（${T.versionOf(s, l.course)}）` : ''} · ${l.date || '日期未定'} ${l.time || ''} · ${l.minutes || 120} 分钟 · ${l.status === 'done' ? '已上' : '待上'}`);
   if (l.goal) say(`目标：${l.goal}`);
   (l.blocks || []).forEach((b, i) => {
-    say(`\n${i + 1}. [${BTYPES.get(b.type) || b.type}] ${b.title || ''}（${+b.minutes || 0} 分钟）  block ${b.id}${b.demo ? `  演示 ${b.demo}（${(DEMOS.find((d) => d.id === b.demo) || {}).title || '?'}）` : ''}`);
+    say(`\n${i + 1}. [${BTYPES.get(b.type) || b.type}] ${b.title || ''}（${+b.minutes || 0} 分钟）  block ${b.id}${b.demo ? `  演示 ${b.demo}${b.case ? '.' + b.case : ''}（${demoName(b, l.course)}）` : ''}`);
     if (b.body) say(b.body.split('\n').map((x) => '   ' + x).join('\n'));
     for (const qid of b.qids || []) { const q = get('questions', qid); say(q ? '   ' + qFull(q).split('\n').join('\n   ') : `   （题 ${qid} 已删除）`); if (l.results && l.results[qid]) say(`   课上结果：${MARK[l.results[qid]]}`); }
   });

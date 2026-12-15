@@ -71,7 +71,7 @@ function hero(l) {
 }
 const QA = () => `<div class="qa">
   <a href="#board">${T.icon('pen')}<b>白板</b><span>Apple Pencil 直接写</span></a>
-  <a href="#demos">${T.icon('play')}<b>演示</b><span>${T.DEMOS.length} 个数学、物理动态演示</span></a>
+  <a href="#demos">${T.icon('play')}<b>演示</b><span>${T.DEMOS.length} 个动态演示，初高中数理分开放</span></a>
   <a href="#import">${T.icon('camera')}<b>录入试卷</b><span>拍照框题，存进题库</span></a>
   <a href="#bank">${T.icon('stack')}<b>题库</b><span>${S.list('questions').length} 道题</span></a>
 </div>`;

@@ -54,7 +54,7 @@
    |---|---|---|
    | 错题回顾 / 作业讲评 | practice（标题写“错题回顾”） | 10–15 |
    | 知识梳理 | lecture | 10–20 |
-   | 互动演示（`demos <课程>` 里有合适的才放） | demo，填 `demo` | 5–15 |
+   | 互动演示（`demos <课程>` 里有合适的才放） | demo，填 `demo`，要一打开就是某种情形再填 `case` | 5–15 |
    | 例题 | example | 30–40 |
    | 练习 | practice | 30–40 |
    | 小结 | summary | 5–10 |
@@ -129,11 +129,11 @@ iPad 上用“录入试卷”拍照、框题后，每道题是一张图片，标
 ```json
 { "student": "小林", "course": "mj", "topic": "课题", "date": "2026-12-20", "time": "09:00", "minutes": 120,
   "goal": "本节目标",
-  "blocks": [ { "type": "lecture", "title": "标题", "minutes": 15, "body": "讲解要点", "qids": [], "demo": "" } ] }
+  "blocks": [ { "type": "lecture", "title": "标题", "minutes": 15, "body": "讲解要点", "qids": [], "demo": "", "case": "" } ] }
 ```
 
 - `add-lesson` 里可以用 `"student": "称呼"` 代替 `studentId`；学生只学一门课时 `course` 可省略。
-- `blocks[].type`：lecture 讲解、example 例题、practice 练习、demo 演示、quiz 小测、summary 小结、homework 作业。放题的环节用 example / practice / quiz / homework；演示环节填 `demo`（演示 id 用 `demos` 查）。
+- `blocks[].type`：lecture 讲解、example 例题、practice 练习、demo 演示、quiz 小测、summary 小结、homework 作业。放题的环节用 example / practice / quiz / homework；演示环节填 `demo`，想一打开就是某种典型情形再填 `case`（比如 `"demo": "lens", "case": "mid"`；id 都用 `demos <课程>` 查）。同一个演示可能同时放在两门课里（如 quad 在初中是二次函数图像，在高中是一元二次不等式），名字和情形按这节课的课程来。
 - `results`（课上的 ✓△✗）、`summary`（课后记录）、`homework`、`actualMin`、`status` 是课上和课后在 iPad 上填的，备课时不要动。
 
 **学生**
@@ -167,6 +167,7 @@ iPad 上用“录入试卷”拍照、框题后，每道题是一张图片，标
 - 推到 main 后，GitHub Actions 会生成 `app/sw.js`（离线缓存清单）并发布到 GitHub Pages。iPad 打开时在后台只下变了的文件，下齐、核对过才换上，再下一次打开生效。
 - 上课必须能离线，国内连 GitHub 又慢又会断，所以离线安装和同步都按“随时会断”来写：逐个下载、按哈希校验、断点续传（`tools/build-sw.mjs`、`app/js/offline.js`），同步请求有时限、会重试（`app/js/sync.js`）。`app/` 里不要引用任何外站资源。改了这几个文件，发布前跑 `node tools/dev/test-offline.mjs` 和 `node tools/dev/test-sync.mjs`（要装 Edge 或 Chrome，各一两分钟）。
 - 页面最顶上有一条看不见的 `#edge`（`app/index.html`），是给 iPad 系统认颜色用的。没有它，或者有哪个页面把它藏掉、盖住，iPadOS 就会在顶部盖一层渐变模糊，把顶栏和上课工具栏弄糊，直到重开程序。电脑上看不出来，所以改了外壳样式或加了新页面要跑 `node tools/dev/test-top.mjs`。
-- 演示里的表达式、坐标、力、长度、角度都直接写在图上对象的旁边：用 `s.tag`（`app/js/plot.js`，小图像里用 `ch.tag`），会自动找空地、互相避让；`keep` 是老师关掉“图上写出公式和数值”以后还留着的字（点的名字、已知条件）。数写得准用 `=`，四舍五入过的用 `≈`（`P.val`）；数学里能写成根式、分数的写准确值（`demos-math.js` 开头的 `is`、`isRoot`、`pt`；`nice` 还认得 π、e、ln）。零点、极值点、交点都用 `P.roots` 找，它分得清相切、重根和跳跃，不要另写“看变号”。改了 `plot.js` 或 `demos-*.js`，发布前跑 `node tools/dev/test-demos.mjs`（两分钟左右）：每个选项、每根滑块的两头、能拖的点都走一遍，报错、公式写错、字叠在一起、跑出画面都会列出来，截图在 `out/demos/`；还会拿一批已知答案的函数核对标出来的点。
+- 演示里的表达式、坐标、力、长度、角度都直接写在图上对象的旁边：用 `s.tag`（`app/js/plot.js`，小图像里用 `ch.tag`），会自动找空地、互相避让；`keep` 是老师关掉“图上写出公式和数值”以后还留着的字（点的名字、已知条件）。数写得准用 `=`，四舍五入过的用 `≈`（`P.val`）；数学里能写成根式、分数的写准确值（`demos-math.js` 开头的 `is`、`isRoot`、`pt`；`nice` 还认得 π、e、ln）。零点、极值点、交点都用 `P.roots` 找，它分得清相切、重根和跳跃，不要另写“看变号”。改了 `plot.js` 或 `demos-*.js`，发布前跑 `node tools/dev/test-demos.mjs`（五分钟左右）：每个选项、每根滑块的两头、能拖的点、每种典型情形、播放按钮都走一遍，报错、公式写错、字叠在一起、跑出画面都会列出来，截图在 `out/demos/`；还会拿一批已知答案的函数核对标出来的点。
+- 演示按四门课分开：`T.demo({ course })` 是它所属的课，放进另一门课用 `also: { mh: { title, formula, desc } }`。典型情形写在 `cases: [[id, 名字, 初始参数, 课程（省略就是 course）]]`，每门课的第一种是打开时的样子；`mount(host, ctrl, init)` 的 `init` 就是这些初始参数，外加 `init.cid`（从哪门课打开），所以 mount 里的状态都从 `init` 解构、带默认值。播放、时间、最常拖的那根滑块放在图下面一条：`P.bar(ctrl)`；播放 / 暂停按钮用 `P.toggle(P.bar(ctrl), loop, '名字')`，动画走完会自己变回来。上课翻到别的页，演示里的动画由 `T.runDemo` 记下的名单统一停住，翻回来接着走。
 - 改存储格式要兼容 iPad 上已有的数据。td.mjs 直接加载 `app/js` 的 core / store / kb，不用另外同步改。
 - 测同步不要用真令牌：`tools/dev/fake-github.mjs` 是本地的假 GitHub（用法见文件头）。

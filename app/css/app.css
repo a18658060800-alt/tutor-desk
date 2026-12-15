@@ -347,20 +347,68 @@ canvas.ink { position: absolute; inset: 0; width: 100%; height: 100%; pointer-ev
 @media (max-width: 1000px) { .fs-bar .lbl { display: none; } }
 
 /* ---------- 演示 ---------- */
-.demo-gal h2 { margin: 26px 0 12px; font-size: 18px; display: flex; gap: 10px; align-items: baseline; }
-.demo-gal h2:first-child { margin-top: 0; }
-.dcard { border: 1px solid var(--line); border-radius: var(--r); padding: 16px; text-decoration: none; display: grid; gap: 8px; align-content: start; min-height: 150px; }
-.dcard:hover { border-color: var(--ink3); background: var(--surface); }
-.dcard .f { font-size: 20px; min-height: 40px; display: flex; align-items: center; color: var(--ink); overflow: hidden; }
-.dcard h3 { font-size: 17px; }
-.dcard p { font-size: 14px; color: var(--ink2); }
+/* 演示库：一次看一门课，按章节排；缩略图是真画出来的 */
+.dtabs { display: flex; width: min(760px, 100%); margin-bottom: 16px; }
+.dtabs button { flex: 1 1 0; min-height: 44px; font-size: 16px; padding: 0 8px; white-space: nowrap; }
+.dtabs .n { margin-left: 6px; font-size: 13px; opacity: .65; font-variant-numeric: tabular-nums; }
+.dgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+@media (max-width: 900px) { .dgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .dgrid { grid-template-columns: minmax(0, 1fr); } }
+.dcard { position: relative; border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; display: grid; gap: 4px; align-content: start; padding-bottom: 10px; }
+.dcard:hover { border-color: var(--ink3); }
+.dcard .go { position: absolute; inset: 0; z-index: 1; border-radius: inherit; }
+.dcard .go:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+.dcard .thumb { aspect-ratio: 2 / 1; overflow: hidden; background: var(--surface); border-bottom: 1px solid var(--line); pointer-events: none; margin-bottom: 6px; }
+.dcard .thumb .stage { transform-origin: 0 0; }
+.dcard .meta { display: flex; align-items: baseline; gap: 8px; padding: 0 12px; min-width: 0; }
+.dcard h3 { font-size: 16px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dcard .meta span { margin-left: auto; flex: none; font-size: 13px; color: var(--ink2); }
+.dcard .f { font-size: 15px; padding: 0 12px; color: var(--ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 26px; }
+.dcard .chips { position: relative; z-index: 2; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding: 4px 12px 0; }
+.dcard .chips::-webkit-scrollbar { display: none; }
+.dcard .chip { text-decoration: none; min-height: 30px; flex: none; } /* 不压缩：放不下就横着滑 */
+.dcard .chip:hover { border-color: var(--ink3); color: var(--ink); }
+/* 演示页：上面一排典型情形，中间图，图下面播放，右边（竖屏时在下面）控件 */
 .demo { height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr); }
-.demo-main { display: grid; grid-template-columns: minmax(0, 1fr) 300px; min-height: 0; }
+.dtitle { display: flex; align-items: baseline; gap: 8px; min-width: 0; max-width: 46vw; border: 0; background: transparent; color: var(--ink); cursor: pointer; padding: 6px 8px; border-radius: 8px; font: inherit; }
+.dtitle:hover { background: var(--grid); }
+.dtitle h2 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dtitle .small { white-space: nowrap; }
+.dtitle svg { flex: none; align-self: center; color: var(--ink2); }
+@media (max-width: 1000px) { .dtitle .small { display: none; } }
+.demo-main { display: grid; min-height: 0; grid-template: "cases cases" auto "stage ctrl" minmax(0, 1fr) "play ctrl" auto / minmax(0, 1fr) 300px; }
+.demo-main > .cases { grid-area: cases; } .demo-main > .stage { grid-area: stage; } .demo-main > .play { grid-area: play; } .demo-main > .ctrl { grid-area: ctrl; }
 .demo-main.ctrl-hidden { grid-template-columns: minmax(0, 1fr) 0; }
 .demo-main.ctrl-hidden .ctrl { display: none; }
+.cases { display: flex; align-items: center; gap: 10px; padding: 6px max(10px, var(--safe-r)) 6px max(10px, var(--safe-l)); border-bottom: 1px solid var(--line); min-width: 0; }
+.cases .cs { display: flex; gap: 6px; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.cases .cs::-webkit-scrollbar { display: none; }
+.cases .cs button { flex: none; min-height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line2); background: transparent; color: var(--ink2); font-size: 15px; cursor: pointer; white-space: nowrap; }
+.cases .cs button.on { background: var(--ink); border-color: var(--ink); color: var(--bg); }
+.cases .tools { display: flex; gap: 6px; flex: none; margin-left: auto; }
+.cases .btn.on { background: var(--ink); border-color: var(--ink); color: var(--bg); }
+.play { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; padding: 6px 12px max(6px, var(--safe-b)); border-top: 1px solid var(--line); }
+.play:empty, .play:not(:has(> :not([hidden]))) { display: none; }
+.play > * { min-width: 0; }
+.play .sl { flex: 1 1 260px; display: flex; align-items: center; gap: 10px; }
+.play .sl .lab { flex: none; }
+.play .sl .rg { flex: 1; }
+.play .btns { flex: none; flex-wrap: nowrap; }
+.cls-page .play { padding-bottom: 6px; }
+.line { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; }
+.play .line { flex: 1 1 auto; }
+.rg { display: flex; align-items: center; gap: 6px; }
+.rg input { flex: 1; min-width: 0; }
+.rg .nb { flex: none; width: 36px; height: 36px; padding: 0; border-radius: 50%; border: 1px solid var(--line2); background: transparent; color: var(--ink2); font-size: 18px; line-height: 1; cursor: pointer; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: manipulation; }
+.rg .nb:active { background: var(--grid); color: var(--ink); }
+.stage .refit { position: absolute; top: 8px; right: 8px; z-index: 6; background: var(--surface); border: 1px solid var(--line2); }
 @media (orientation: portrait) and (max-width: 900px) {
-  .demo-main { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
-  .ctrl { max-height: 42vh; border-left: 0 !important; border-top: 1px solid var(--line); }
+  .demo-main, .demo-main.ctrl-hidden { grid-template: "cases" auto "stage" minmax(0, 1fr) "play" auto "ctrl" auto / minmax(0, 1fr); }
+  .ctrl { max-height: 38vh; border-left: 0 !important; border-top: 1px solid var(--line); grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 20px; }
+  .ctrl .stack:not([hidden]) { display: contents; }
+  .ctrl > :not(.sl, .stack, div:has(> label.check)), .ctrl > .stack > :not(.sl, div:has(> label.check)) { grid-column: 1 / -1; } /* 竖屏时滑块两个一排，其余的占满一行 */
+  .play { padding-bottom: 6px; }
+  .demo-main.ctrl-hidden > .play { padding-bottom: max(6px, var(--safe-b)); }
 }
 .stage { position: relative; overflow: hidden; touch-action: none; background: var(--surface); -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .stage canvas.plot { position: absolute; inset: 0; width: 100%; height: 100%; }
